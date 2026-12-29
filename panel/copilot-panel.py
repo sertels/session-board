@@ -1,4 +1,5 @@
 import argparse
+import ctypes
 import json
 import os
 import sys
@@ -137,28 +138,58 @@ def format_time(value):
         return text[:19]
 
 
+def is_pipe_listening(alias):
+    if os.name != "nt":
+        return False
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    wait_named_pipe = kernel32.WaitNamedPipeW
+    wait_named_pipe.argtypes = [ctypes.c_wchar_p, ctypes.c_ulong]
+    wait_named_pipe.restype = ctypes.c_int
+    available = wait_named_pipe(r"\\.\pipe\copilot-" + str(alias), 0)
+    return bool(available) or ctypes.get_last_error() in {121, 231}
+
+
+def running_sessions(state):
+    sessions = state["sessions"]
+    aliases = state["aliases"]
+    if os.name != "nt":
+        return [
+            (str(session_id), session)
+            for session_id, session in sessions.items()
+            if isinstance(session, dict) and session.get("active") is True
+        ]
+
+    running_ids = {
+        str(session_id)
+        for alias, session_id in aliases.items()
+        if is_pipe_listening(alias)
+    }
+    return [
+        (str(session_id), session)
+        for session_id, session in sessions.items()
+        if isinstance(session, dict)
+        and session.get("active") is True
+        and str(session_id) in running_ids
+    ]
+
+
 def active_sessions_panel(state, selected_id):
     table = Table(expand=True, show_header=True, header_style="bold cyan")
     table.add_column("Alias / oturum")
     table.add_column("ID", width=8)
     table.add_column("Güncelleme", width=10)
     table.add_column("Durum", width=8)
-    sessions = [
-        (str(session_id), session)
-        for session_id, session in state["sessions"].items()
-        if isinstance(session, dict)
-    ]
+    sessions = running_sessions(state)
     sessions.sort(key=lambda item: str(item[1].get("updatedAt") or ""), reverse=True)
     if not sessions:
         table.add_row("[dim]Kayıtlı oturum yok[/dim]", "-", "-", "-")
     for session_id, session in sessions:
-        active = session_id == str(state.get("activeSessionId") or "")
         label = session_alias(state, session_id, session)
         table.add_row(
             f"[bold]{label}[/bold]" if session_id == selected_id else label,
             session_id[:6],
             format_time(session.get("updatedAt")),
-            "[green]● aktif[/green]" if active else "[dim]○[/dim]",
+            "[green]● aktif[/green]",
         )
     return Panel(table, title="[bold]1. Aktif Oturumlar & Aliaslar[/bold]", border_style="cyan")
 
@@ -274,11 +305,7 @@ def make_layout(state, selector=None, working_directory=None):
         display_state = dict(state)
         display_state["sessions"] = dict(state["sessions"])
         display_state["sessions"][session_id] = session
-    session_count = sum(
-        1
-        for session in display_state["sessions"].values()
-        if isinstance(session, dict)
-    )
+    session_count = len(running_sessions(display_state))
     sessions_height = max(6, session_count + 5)
     layout = Layout()
     layout.split_column(
