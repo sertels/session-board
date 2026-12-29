@@ -13,7 +13,7 @@ import winerror
 from winpty import PtyProcess
 
 
-WAKE_TEXT = "Gelen kutunda yeni mesaj var, kontrol et ve gereğini yap\r"
+WAKE_TEXT = "Gelen kutunda yeni mesaj var, kontrol et ve gereğini yap"
 WAKE_IDLE_SECONDS = 2.0
 READ_SIZE = 4096
 
@@ -77,10 +77,7 @@ def pipe_server(alias, process, output_state, output_lock, write_lock, stop_even
             _result, data = win32file.ReadFile(handle, 4096)
             if data and wait_until_idle(process, output_state, output_lock, stop_event):
                 try:
-                    with write_lock:
-                        process.write(WAKE_TEXT)
-                    with output_lock:
-                        output_state[0] = time.monotonic()
+                    submit_wake_prompt(process, output_state, output_lock, write_lock)
                 except (EOFError, OSError):
                     if process.isalive():
                         raise
@@ -131,6 +128,15 @@ def wait_until_idle(process, output_state, output_lock, stop_event):
             return True
         stop_event.wait(0.1)
     return False
+
+
+def submit_wake_prompt(process, output_state, output_lock, write_lock):
+    with write_lock:
+        process.write(WAKE_TEXT)
+        time.sleep(0.05)
+        process.write("\r")
+    with output_lock:
+        output_state[0] = time.monotonic()
 
 
 def build_parser():
