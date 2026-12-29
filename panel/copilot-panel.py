@@ -246,7 +246,7 @@ def messages_panel(session, state):
             messages.add_row(format_time(timestamp), text)
 
     inbox = Table(expand=True, show_header=True, header_style="bold yellow")
-    inbox.add_column("Hedef / gönderen", width=22)
+    inbox.add_column("Hedef / gönderen", width=16)
     inbox.add_column("Okunmamış mesaj")
     unread = unread_inboxes(state)
     if not unread:
@@ -257,8 +257,8 @@ def messages_panel(session, state):
             inbox.add_row(f"{target} ← {sender}", str(item.get("message") or ""))
     columns = Layout()
     columns.split_row(
-        Layout(Panel(messages, title="[bold]Son Mesajlar[/bold]", border_style="green"), ratio=1),
-        Layout(Panel(inbox, title="[bold]Inbox[/bold]", border_style="yellow"), ratio=1),
+        Layout(Panel(messages, title="[bold]Son Mesajlar[/bold]", border_style="green"), ratio=2),
+        Layout(Panel(inbox, title="[bold]Inbox[/bold]", border_style="yellow"), ratio=3),
     )
     return Panel(columns, title="[bold]4. Oturum Mesajları & Bekleyen Kuyruk[/bold]", border_style="green")
 
@@ -274,9 +274,19 @@ def make_layout(state, selector=None, working_directory=None):
         display_state = dict(state)
         display_state["sessions"] = dict(state["sessions"])
         display_state["sessions"][session_id] = session
+    session_count = sum(
+        1
+        for session in display_state["sessions"].values()
+        if isinstance(session, dict)
+    )
+    sessions_height = max(6, session_count + 5)
     layout = Layout()
     layout.split_column(
-        Layout(active_sessions_panel(display_state, session_id), name="sessions", size=6),
+        Layout(
+            active_sessions_panel(display_state, session_id),
+            name="sessions",
+            size=sessions_height,
+        ),
         Layout(current_task_panel(session, label), name="task", size=5),
         Layout(todo_backlog_panel(session), name="todos", ratio=2),
         Layout(messages_panel(session, state), name="messages", ratio=3),
