@@ -1,0 +1,6 @@
+.venv/
+extension/
+__pycache__/
+*.py[cod]
+*.mjs
+dashboard-state.json
