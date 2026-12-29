@@ -288,8 +288,8 @@ def messages_panel(session, state):
             inbox.add_row(f"{target} ← {sender}", str(item.get("message") or ""))
     columns = Layout()
     columns.split_row(
-        Layout(Panel(messages, title="[bold]Son Mesajlar[/bold]", border_style="green"), ratio=2),
-        Layout(Panel(inbox, title="[bold]Inbox[/bold]", border_style="yellow"), ratio=3),
+        Layout(Panel(messages, title="[bold]Son Mesajlar[/bold]", border_style="green"), ratio=1),
+        Layout(Panel(inbox, title="[bold]Inbox[/bold]", border_style="yellow"), ratio=1),
     )
     return Panel(columns, title="[bold]4. Oturum Mesajları & Bekleyen Kuyruk[/bold]", border_style="green")
 
