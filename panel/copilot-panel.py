@@ -45,13 +45,25 @@ class ScrollableText:
 
 
 def load_state():
-    try:
-        with open(STATE_FILE, "r", encoding="utf-8") as handle:
-            data = json.load(handle)
-    except FileNotFoundError:
-        data = {}
-    except json.JSONDecodeError as error:
-        raise ValueError(f"Dashboard state is not valid JSON: {error}") from error
+    data = None
+    read_error = None
+    for _ in range(10):
+        try:
+            with open(STATE_FILE, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+            read_error = None
+            break
+        except FileNotFoundError:
+            data = {}
+            break
+        except json.JSONDecodeError as error:
+            raise ValueError(f"Dashboard state is not valid JSON: {error}") from error
+        except OSError as error:
+            # Windows can briefly deny read access while the state file is replaced.
+            read_error = error
+            time.sleep(0.15)
+    if read_error is not None:
+        raise read_error
     if not isinstance(data, dict):
         data = {}
     if not isinstance(data.get("sessions"), dict):
@@ -152,10 +164,13 @@ def session_alias(state, session_id, session):
     return str(session.get("sessionName") or session_id or "-")
 
 
+CLAUDE_ORANGE = "#d97757"
+
+
 def session_cli(session):
     value = str(session.get("cli") or "copilot").casefold()
     if "claude" in value:
-        return "Claude", "✳", "magenta"
+        return "Claude", "✳", CLAUDE_ORANGE
     if "copilot" in value:
         return "Copilot", "●", "cyan"
     return str(session.get("cli") or "Other"), "◆", "dim"
@@ -164,7 +179,7 @@ def session_cli(session):
 def session_cli_label(session, label, selected):
     cli, icon, style = session_cli(session)
     alias_style = "bold" if selected else ""
-    cli_label = [] if cli == "Copilot" else [(" ", style), (cli, style)]
+    cli_label = [(" ", style), (cli, style)]
     return Text.assemble(
         ("▶ ", "bold green") if selected else ("  ", "dim"),
         (icon, style),
@@ -905,8 +920,11 @@ def main():
             now = time.monotonic()
             state_changed = now - last_state_refresh >= state_refresh_interval
             if state_changed:
-                state = load_state()
                 last_state_refresh = now
+                try:
+                    state = load_state()
+                except OSError:
+                    pass
             if input_changed or state_changed:
                 layout = make_layout(
                     state,

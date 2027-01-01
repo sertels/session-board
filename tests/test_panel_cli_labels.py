@@ -1,6 +1,10 @@
+import builtins
 import importlib.util
 import io
+import json
+import os
 import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
 from pathlib import Path
@@ -20,7 +24,7 @@ class PanelCliLabelTests(unittest.TestCase):
         copilot = PANEL.session_cli_label({"cli": "copilot"}, "ArrowFlow", False)
         claude = PANEL.session_cli_label({"cli": "claude"}, "ArrowFlow", False)
 
-        self.assertNotIn("Copilot", copilot.plain)
+        self.assertIn("Copilot", copilot.plain)
         self.assertTrue(copilot.plain.startswith("  ●"))
         self.assertNotIn("▶", copilot.plain)
         self.assertIn("Claude", claude.plain)
@@ -45,7 +49,7 @@ class PanelCliLabelTests(unittest.TestCase):
         self.assertIn("▶ this panel", rendered)
         self.assertIn("CLI / session", rendered)
         self.assertIn("▶", rendered)
-        self.assertNotIn("Copilot", rendered)
+        self.assertIn("Copilot", rendered)
         self.assertIn("●", rendered)
         self.assertIn("Claude", rendered)
         self.assertIn("Updated", rendered)
@@ -427,6 +431,32 @@ class PanelCliLabelTests(unittest.TestCase):
             running = PANEL.running_sessions(state)
 
         self.assertEqual([session_id for session_id, _ in running], ["claude-id"])
+
+
+class PanelStateReadRetryTests(unittest.TestCase):
+    def test_load_state_retries_transient_permission_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state_file = os.path.join(tmp, "dashboard-state.json")
+            with open(state_file, "w", encoding="utf-8") as handle:
+                json.dump({"sessions": {"s": {"alias": "x"}}}, handle)
+
+            real_open = builtins.open
+            calls = {"count": 0}
+
+            def flaky_open(file, *args, **kwargs):
+                if str(file) == state_file:
+                    calls["count"] += 1
+                    if calls["count"] <= 2:
+                        raise PermissionError(13, "denied", str(file))
+                return real_open(file, *args, **kwargs)
+
+            with patch.object(PANEL, "STATE_FILE", state_file), patch(
+                "builtins.open", flaky_open
+            ), patch.object(PANEL.time, "sleep", lambda _seconds: None):
+                data = PANEL.load_state()
+
+        self.assertEqual(calls["count"], 3)
+        self.assertEqual(data["sessions"]["s"]["alias"], "x")
 
 
 if __name__ == "__main__":
