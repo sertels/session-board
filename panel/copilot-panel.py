@@ -304,9 +304,9 @@ def messages_panel(session, state):
         show_header=True,
         header_style="dim yellow",
         box=None,
-        padding=(0, 1),
+        padding=(0, 0),
     )
-    inbox.add_column("Hedef / gönderen", width=16)
+    inbox.add_column("Hedef / gönderen", width=17)
     inbox.add_column("Okunmamış mesaj")
     unread = unread_inboxes(state)
     if not unread:
