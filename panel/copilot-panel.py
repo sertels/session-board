@@ -271,9 +271,9 @@ def messages_panel(session, state):
         show_header=True,
         header_style="dim green",
         box=None,
-        padding=(0, 1),
+        padding=(0, 0),
     )
-    messages.add_column("Saat", width=10)
+    messages.add_column("Saat", width=9)
     messages.add_column("Son kullanıcı mesajları")
     history = session.get("messages", [])
     if not isinstance(history, list) or not history:
