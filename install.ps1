@@ -117,6 +117,86 @@ try {
   }
 }
 
+$claudeSettingsPath = Join-Path (Join-Path $HOME ".claude") "settings.json"
+$claudeInstalled = Get-Command claude.exe -CommandType Application -ErrorAction SilentlyContinue
+if ((Test-Path -LiteralPath $claudeSettingsPath -PathType Leaf) -or $claudeInstalled) {
+  if (Test-Path -LiteralPath $claudeSettingsPath -PathType Leaf) {
+    $claudeSettings = Get-Content -LiteralPath $claudeSettingsPath -Raw | ConvertFrom-Json -AsHashtable
+    if ($claudeSettings -isnot [System.Collections.IDictionary]) {
+      throw "Claude settings must contain a JSON object: $claudeSettingsPath"
+    }
+  } else {
+    $claudeSettings = [ordered]@{}
+  }
+
+  if ($claudeSettings["hooks"] -isnot [System.Collections.IDictionary]) {
+    $claudeSettings["hooks"] = [ordered]@{}
+  }
+  $claudeHooks = $claudeSettings["hooks"]
+  $claudeHookCommand = 'python "' + $boardCliDestination + '" hook --cli claude'
+  $claudeSettingsChanged = $false
+  foreach ($eventName in @("SessionStart", "UserPromptSubmit", "PostToolUse", "SessionEnd")) {
+    $eventHooks = @()
+    if ($null -ne $claudeHooks[$eventName]) {
+      $eventHooks = @($claudeHooks[$eventName] | Where-Object { $null -ne $_ })
+    }
+    $alreadyInstalled = $false
+    foreach ($eventHook in $eventHooks) {
+      if ($eventHook -isnot [System.Collections.IDictionary]) {
+        continue
+      }
+      foreach ($hook in @($eventHook["hooks"])) {
+        if ($hook -is [System.Collections.IDictionary] -and
+            [string]$hook["command"] -eq $claudeHookCommand) {
+          $alreadyInstalled = $true
+          break
+        }
+      }
+      if ($alreadyInstalled) {
+        break
+      }
+    }
+    if (-not $alreadyInstalled) {
+      $hook = [ordered]@{
+        type = "command"
+        command = $claudeHookCommand
+        timeout = 10
+      }
+      $eventHook = [ordered]@{
+        hooks = @($hook)
+      }
+      if ($eventName -eq "PostToolUse") {
+        $eventHook["matcher"] = ".*"
+      }
+      $claudeHooks[$eventName] = @($eventHooks) + @($eventHook)
+      $claudeSettingsChanged = $true
+    }
+  }
+
+  if ($claudeSettingsChanged) {
+    New-Item -ItemType Directory -Path (Split-Path -Parent $claudeSettingsPath) -Force | Out-Null
+    $claudeTemporary = $claudeSettingsPath + "." + [guid]::NewGuid().ToString("N") + ".tmp"
+    try {
+      $claudeJson = ConvertTo-Json -InputObject $claudeSettings -Depth 100
+      [System.IO.File]::WriteAllText(
+        $claudeTemporary,
+        $claudeJson + [Environment]::NewLine,
+        [System.Text.UTF8Encoding]::new($false)
+      )
+      if (Test-Path -LiteralPath $claudeSettingsPath -PathType Leaf) {
+        [System.IO.File]::Move($claudeTemporary, $claudeSettingsPath, $true)
+      } else {
+        [System.IO.File]::Move($claudeTemporary, $claudeSettingsPath)
+      }
+    } finally {
+      if (Test-Path -LiteralPath $claudeTemporary) {
+        Remove-Item -LiteralPath $claudeTemporary -Force
+      }
+    }
+    Write-Host "Configured Session Board hooks in $claudeSettingsPath"
+  }
+}
+
 $instructionsPath = Join-Path $copilotDirectory "copilot-instructions.md"
 $instructionsStart = "<!-- SESSION-BOARD-START -->"
 $instructionsEnd = "<!-- SESSION-BOARD-END -->"

@@ -221,7 +221,7 @@ def event_session_id(payload):
     return str(payload.get("sessionId") or payload.get("session_id") or "").strip()
 
 
-def handle_hook():
+def handle_hook(cli):
     try:
         payload = json.load(sys.stdin)
     except json.JSONDecodeError as error:
@@ -237,22 +237,31 @@ def handle_hook():
     prompt = payload.get("prompt")
     tool_name = payload.get("toolName") or payload.get("tool_name")
     cwd = str(payload.get("cwd") or "")
+    event_name = str(payload.get("hook_event_name") or "")
+    session_ended = event_name.casefold() == "sessionend"
     now = utc_now()
 
     def update(state):
         session = ensure_session(state, session_id)
+        session["cli"] = cli
         session["updatedAt"] = now
-        session["active"] = True
+        session["active"] = not session_ended
         if cwd:
             session["workingDirectory"] = cwd
         alias = os.environ.get("SESSION_BOARD_ALIAS")
         if not alias and cwd:
             alias = os.path.basename(os.path.normpath(cwd))
+            if cli == "claude":
+                alias = "claude-" + alias
         if alias:
             alias = safe_alias(alias)
             session["alias"] = alias
             state["aliases"][alias] = session_id
-        state["activeSessionId"] = session_id
+        if not session_ended:
+            state["activeSessionId"] = session_id
+
+        if session_ended:
+            return [], alias
 
         if isinstance(prompt, str):
             synthetic_wake = prompt.strip().casefold().startswith(
@@ -275,7 +284,16 @@ def handle_hook():
     if unread:
         lines = ["📬 OKUNMAMIŞ MESAJLAR:"]
         lines.extend(f"- {sender}: {message}" for sender, message in unread)
-        result = {"additionalContext": "\n".join(lines)}
+        context = "\n".join(lines)
+        if cli == "claude":
+            result = {
+                "hookSpecificOutput": {
+                    "hookEventName": event_name,
+                    "additionalContext": context,
+                }
+            }
+        else:
+            result = {"additionalContext": context}
     else:
         result = {}
     print(json.dumps(result, ensure_ascii=False))
@@ -455,7 +473,7 @@ def command_update(args):
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(description="Local Copilot session board and inbox.")
+    parser = argparse.ArgumentParser(description="Local multi-CLI session board and inbox.")
     commands = parser.add_subparsers(dest="command", required=True)
 
     alias_parser = commands.add_parser("alias", help="Assign an alias to a session.")
@@ -476,8 +494,9 @@ def build_parser():
     update_parser.add_argument("--session")
     update_parser.set_defaults(handler=command_update)
 
-    hook_parser = commands.add_parser("hook", help="Handle a Copilot CLI hook JSON event.")
-    hook_parser.set_defaults(handler=lambda _args: handle_hook())
+    hook_parser = commands.add_parser("hook", help="Handle a CLI hook JSON event.")
+    hook_parser.add_argument("--cli", choices=("copilot", "claude"), default="copilot")
+    hook_parser.set_defaults(handler=lambda args: handle_hook(args.cli))
     return parser
 
 

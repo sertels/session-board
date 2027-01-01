@@ -64,6 +64,7 @@ def workspace_session(session_id):
         "sessionName": metadata.get("name"),
         "workingDirectory": metadata.get("cwd"),
         "updatedAt": metadata.get("updated_at"),
+        "cli": "copilot",
         "currentTask": "",
         "todos": [],
         "backlog": [],
@@ -134,6 +135,27 @@ def session_alias(state, session_id, session):
     return str(session.get("sessionName") or session_id or "-")
 
 
+def session_cli(session):
+    value = str(session.get("cli") or "copilot").casefold()
+    if "claude" in value:
+        return "Claude", "✳", "magenta"
+    if "copilot" in value:
+        return "Copilot", "●", "cyan"
+    return str(session.get("cli") or "Other"), "◆", "dim"
+
+
+def session_cli_label(session, label, selected):
+    cli, icon, style = session_cli(session)
+    alias_style = "bold" if selected else ""
+    return Text.assemble(
+        (icon, style),
+        (" ", style),
+        (cli, style),
+        (" · ", "dim"),
+        (label, alias_style),
+    )
+
+
 def format_time(value):
     if not value:
         return "-"
@@ -176,7 +198,10 @@ def running_sessions(state):
         for session_id, session in sessions.items()
         if isinstance(session, dict)
         and session.get("active") is True
-        and str(session_id) in running_ids
+        and (
+            str(session_id) in running_ids
+            or str(session.get("cli") or "").casefold() == "claude"
+        )
     ]
 
 
@@ -188,29 +213,29 @@ def active_sessions_panel(state, selected_id):
         box=None,
         padding=(0, 1),
     )
-    table.add_column("Alias / oturum")
+    table.add_column("CLI / session")
     table.add_column("ID", width=8)
-    table.add_column("Güncelleme", width=10)
-    table.add_column("Durum", width=8)
+    table.add_column("Updated", width=10)
+    table.add_column("Status", width=8)
     sessions = running_sessions(state)
     sessions.sort(key=lambda item: str(item[1].get("updatedAt") or ""), reverse=True)
     if not sessions:
-        table.add_row("[dim]Kayıtlı oturum yok[/dim]", "-", "-", "-")
+        table.add_row("[dim]No active sessions[/dim]", "-", "-", "-")
     for session_id, session in sessions:
         label = session_alias(state, session_id, session)
         table.add_row(
-            f"[bold]{label}[/bold]" if session_id == selected_id else label,
+            session_cli_label(session, label, session_id == selected_id),
             session_id[:6],
             format_time(session.get("updatedAt")),
-            "[green]● aktif[/green]",
+            "[green]● active[/green]",
         )
-    return Group(Rule("Oturumlar", style="cyan", align="center"), table)
+    return Group(Rule("Sessions", style="cyan", align="center"), table)
 
 
 def current_task_panel(session, label):
-    task = str(session.get("currentTask") or "Henüz görev kaydedilmedi.")
+    task = str(session.get("currentTask") or "No task recorded yet.")
     return Group(
-        Rule(f"Görev · {label}", style="magenta", align="center"),
+        Rule(f"Task · {label}", style="magenta", align="center"),
         Text(task, overflow="fold"),
     )
 
@@ -219,7 +244,7 @@ def todo_backlog_panel(session):
     todo_lines = []
     items = session.get("todos", [])
     if not isinstance(items, list) or not items:
-        todo_lines.append(Text("Todo yok", style="dim"))
+        todo_lines.append(Text("No todos", style="dim"))
     else:
         for item in items:
             if isinstance(item, dict):
@@ -233,7 +258,7 @@ def todo_backlog_panel(session):
     backlog_lines = []
     items = session.get("backlog", [])
     if not isinstance(items, list) or not items:
-        backlog_lines.append(Text("Backlog boş", style="dim"))
+        backlog_lines.append(Text("No backlog items", style="dim"))
     else:
         for item in items:
             backlog_lines.append(Text(str(item), overflow="fold"))
@@ -273,11 +298,11 @@ def messages_panel(session, state):
         box=None,
         padding=(0, 0),
     )
-    messages.add_column("Saat", width=9)
-    messages.add_column("Son kullanıcı mesajları")
+    messages.add_column("Time", width=9)
+    messages.add_column("Latest user message")
     history = session.get("messages", [])
     if not isinstance(history, list) or not history:
-        messages.add_row("-", "[dim]Henüz mesaj yok[/dim]")
+        messages.add_row("-", "[dim]No messages yet[/dim]")
     else:
         def sort_key(indexed_item):
             index, item = indexed_item
@@ -306,11 +331,11 @@ def messages_panel(session, state):
         box=None,
         padding=(0, 0),
     )
-    inbox.add_column("Hedef / gönderen", width=17)
-    inbox.add_column("Okunmamış mesaj")
+    inbox.add_column("Target / sender", width=17)
+    inbox.add_column("Unread message")
     unread = unread_inboxes(state)
     if not unread:
-        inbox.add_row("-", "[dim]Bekleyen mesaj yok[/dim]")
+        inbox.add_row("-", "[dim]No pending messages[/dim]")
     else:
         for target, item in unread[:20]:
             sender = item.get("fromAlias") or item.get("fromSessionId") or "?"
@@ -318,7 +343,7 @@ def messages_panel(session, state):
     columns = Layout()
     columns.split_row(
         Layout(
-            Group(Rule("Son Mesajlar", style="green", align="center"), messages),
+            Group(Rule("Recent Messages", style="green", align="center"), messages),
             ratio=1,
         ),
         Layout(VerticalDivider(), size=3),
@@ -335,7 +360,7 @@ def make_layout(state, selector=None, working_directory=None):
     if not session_id:
         session_id = ""
         session = {}
-    label = session_alias(state, session_id, session) if session_id else str(selector or "eşleşme bekleniyor")
+    label = session_alias(state, session_id, session) if session_id else str(selector or "waiting for session")
     display_state = state
     if session_id and session_id not in state["sessions"]:
         display_state = dict(state)
@@ -360,7 +385,7 @@ def make_layout(state, selector=None, working_directory=None):
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description="Live Copilot session board.")
+    parser = argparse.ArgumentParser(description="Live multi-CLI session board.")
     parser.add_argument("--session", "--session-id", help="Select a session ID.")
     parser.add_argument("--alias", help="Select a session alias.")
     parser.add_argument("--cwd", default=os.getcwd(), help="Select a session by workspace.")

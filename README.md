@@ -1,7 +1,7 @@
 # Session Board
 
-Windows Copilot CLI sessions için yerel durum panosu, oturumlar arası inbox ve
-Windows Terminal yan paneli.
+Windows Copilot CLI ve Claude Code oturumları için yerel durum panosu,
+oturumlar arası inbox ve Windows Terminal yan paneli.
 
 ## Kurulum
 
@@ -13,10 +13,11 @@ python -m pip install -r requirements.txt
 ```
 
 Installer Python bağımlılıklarını, board CLI'yi, statusline'ı, PTY bridge'ini ve
-paneli kullanıcı profiline kurar. Mevcut `settings.json`, Copilot talimatları ve
-PowerShell profili korunur; gerekli hook'lar ve Session Board wrapper'ı
-eksikse eklenir. `config.json` değiştirilmez. Mevcut başka bir custom statusline
-varsa installer onu korur.
+paneli kullanıcı profiline kurar. Mevcut Copilot ve Claude ayarları,
+talimatlar ve PowerShell profili korunur; eksik Session Board hook'ları eklenir.
+Copilot veya Claude oturumları panelde CLI simgesiyle gösterilir.
+`config.json` değiştirilmez. Mevcut başka bir custom statusline varsa installer
+onu korur.
 
 Yeni bir PowerShell penceresi açın (veya mevcut pencerede bir kez `. $PROFILE`
 çalıştırın), çalışma klasörünüze gidin ve `copilot` yazın. Wrapper klasöre ait
@@ -43,6 +44,13 @@ etkileşimi devre dışı kalır.
 içine kurulur. Alias ve durum verileri `%USERPROFILE%\.copilot\dashboard-state.json`
 içinde tutulur. Bu kullanıcıya ve makineye özel JSON, Python `.venv` klasörü ve
 API anahtarları depoya eklenmez.
+
+Claude Code kuruluysa installer, `%USERPROFILE%\.claude\settings.json` içindeki
+mevcut hook'ları koruyarak Session Board için `SessionStart`, `UserPromptSubmit`,
+`PostToolUse` ve `SessionEnd` hook'larını da ekler. Claude oturumları panelde Copilot oturumlarından ayrı alias ve simgeyle
+görünür (`✳ Claude`, `● Copilot`). Panel arayüzü İngilizcedir.
+Kurulum sırasında zaten açık olan Claude Code oturumları yeni hook'ları yüklemek
+için yeniden başlatılmalıdır.
 
 ## Başka bilgisayara kurulum
 
