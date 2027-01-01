@@ -204,13 +204,13 @@ def active_sessions_panel(state, selected_id):
             format_time(session.get("updatedAt")),
             "[green]● aktif[/green]",
         )
-    return Group(Rule("1  Oturumlar", style="cyan", align="center"), table)
+    return Group(Rule("Oturumlar", style="cyan", align="center"), table)
 
 
 def current_task_panel(session, label):
     task = str(session.get("currentTask") or "Henüz görev kaydedilmedi.")
     return Group(
-        Rule(f"2  Görev · {label}", style="magenta", align="center"),
+        Rule(f"Görev · {label}", style="magenta", align="center"),
         Text(task, overflow="fold"),
     )
 
@@ -250,7 +250,7 @@ def todo_backlog_panel(session):
             ratio=1,
         ),
     )
-    return Group(Rule("3  Todo / Backlog", style="yellow", align="center"), columns)
+    return Group(Rule("Todo / Backlog", style="yellow", align="center"), columns)
 
 
 def unread_inboxes(state):
@@ -327,7 +327,7 @@ def messages_panel(session, state):
             ratio=1,
         ),
     )
-    return Group(Rule("4  Mesajlar / Inbox", style="green", align="center"), columns)
+    return Group(Rule("Mesajlar / Inbox", style="green", align="center"), columns)
 
 
 def make_layout(state, selector=None, working_directory=None):
