@@ -1,3 +1,4 @@
+import argparse
 import contextlib
 import importlib.util
 import io
@@ -234,6 +235,53 @@ class BoardCliHookTests(unittest.TestCase):
         session = BOARD.load_state()["sessions"]["session-id"]
         self.assertEqual(session["todos"], [])
         self.assertEqual(session["backlog"], [{"id": "02", "title": "Old backlog"}])
+
+    def test_export_state_writes_pending_work_and_import_restores_it(self):
+        state = BOARD.load_state()
+        state["activeSessionId"] = "source-session"
+        session = BOARD.ensure_session(state, "source-session")
+        session["currentTask"] = "Ship the handoff file"
+        session["todos"] = [
+            {"id": "01", "title": "Done thing", "done": True},
+            {"id": "02", "title": "Pending thing", "done": False},
+        ]
+        session["backlog"] = [{"id": "03", "title": "Later thing"}]
+        session["itemIdCounter"] = 4
+        BOARD.save_state(state)
+
+        out_path = os.path.join(self.temp_dir.name, "docs", "handoff.md")
+        args = BOARD.build_parser().parse_args(
+            ["export-state", "--out", out_path]
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            BOARD.command_export_state(args)
+
+        with open(out_path, "r", encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("Ship the handoff file", text)
+        self.assertIn("Pending thing", text)
+        self.assertIn("Later thing", text)
+        self.assertNotIn("Done thing", text)
+        self.assertIn("Machine:", text)
+        self.assertIn("source-session", text)
+
+        fresh = BOARD.new_state()
+        fresh["activeSessionId"] = "fresh-session"
+        fresh["sessions"]["fresh-session"] = {"sessionId": "fresh-session"}
+        BOARD.save_state(fresh)
+
+        args = BOARD.build_parser().parse_args(
+            ["import-state", "--file", out_path]
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            BOARD.command_import_state(args)
+
+        imported = BOARD.load_state()["sessions"]["fresh-session"]
+        self.assertEqual(imported["currentTask"], "Ship the handoff file")
+        self.assertEqual(
+            imported["todos"], [{"id": "02", "title": "Pending thing", "done": False}]
+        )
+        self.assertEqual(imported["backlog"], [{"id": "03", "title": "Later thing"}])
 
     def test_claude_session_end_marks_session_inactive(self):
         cwd = os.path.join("workspaces", "ArrowFlow")

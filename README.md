@@ -69,6 +69,29 @@ that folder, and the older sessions in the same folder are marked closed so
 the panel does not show stale duplicates. The handoff happens once, when the
 new session is still empty.
 
+### Shared handoff file
+
+The board state itself stays machine-local, but a work snapshot can be shared
+through the repository. From the repository root, export the current task,
+pending todos, and backlog to `docs/handoff.md`:
+
+```powershell
+python "$HOME\.copilot\board_cli.py" export-state
+```
+
+The header records the machine name and session name so multiple developers
+can see who wrote the snapshot, and completed items are dropped. On another
+machine, clone the repository and import the snapshot into the current
+session:
+
+```powershell
+python "$HOME\.copilot\board_cli.py" import-state
+```
+
+Import keeps stable item IDs and merges with the lists already in the
+session. Use `--out`/`--file` to point at a different path, and
+`--session` to target a specific session.
+
 ## Claude Code
 
 If Claude Code is installed or its settings file exists, the installer adds

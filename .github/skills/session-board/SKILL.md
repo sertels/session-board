@@ -8,6 +8,27 @@ description: Install, update, validate, and troubleshoot the Session Board for C
 Use this skill when the user asks to install, update, or troubleshoot this
 repository's Session Board, its terminal panel, or its session hooks.
 
+## Menu mode
+
+`/session-board` is this skill's slash command. When invoked with no argument
+or with `menu`/`help`, show the action menu below and ask the user which
+action to run. When invoked with a subcommand, run that action directly:
+
+| Subcommand | Action |
+| --- | --- |
+| `status` | Show the current session's task, todos, backlog, and running sessions |
+| `todos` | Update the current session's todo list (`update --todos`) |
+| `backlog` | Update the current session's backlog (`update --backlog`) |
+| `send` | Queue a message for another session by alias (`send`) |
+| `export` | Export the work snapshot to `docs/handoff.md` (`export-state`) |
+| `import` | Import `docs/handoff.md` into the current session (`import-state`) |
+| `panel` | Refresh the panel in the active tab (see Install and validate) |
+| `install` | Run the installer and sync the installed copies |
+
+All actions run `python "$HOME\.copilot\board_cli.py" <command>`. For
+`status`, read `$HOME\.copilot\dashboard-state.json` locally and print a short
+summary; never publish its contents.
+
 ## Operating rules
 
 - Work from this repository and inspect its current files before changing anything.

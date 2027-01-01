@@ -243,6 +243,11 @@ $instructionsBlock = @'
 When starting a task or completing a step, use the built-in terminal to run:
 `python "$HOME\.copilot\board_cli.py" update --task "..." --todos '[{"title":"...","done":false}]' --backlog "..."`
 
+In a git repository, refresh the shared handoff snapshot after board updates:
+`python "$HOME\.copilot\board_cli.py" export-state`
+It writes docs/handoff.md and drops completed items. On a new machine, pick it up with:
+`python "$HOME\.copilot\board_cli.py" import-state`
+
 When sending a message to another session, run:
 `python "$HOME\.copilot\board_cli.py" send --target "<alias>" --msg "..."`
 
