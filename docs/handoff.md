@@ -7,16 +7,14 @@ Resume on another machine with `board_cli.py import-state`.
 - Machine: sertel-pc
 - Session: session-board (02af6ba9-4ae5-4c21-b1fb-780a75e4030a)
 - CLI: copilot
-- Updated: 2027-01-01T18:03:46Z
+- Updated: 2027-01-01T18:23:33Z
 
 ## Current Task
 
-Ship handoff export/import, panel fixes, and preview SVG
+Remove CLI brand names from panel rows and preview; fictionalize example projects
 
 ## Todo
 
-- [ ] [37] Commit and push changes
-- [ ] [38] Reopen panel in right-side pane
 
 ## Backlog
 
