@@ -40,6 +40,10 @@ summary; never publish its contents.
   explicitly requests that action.
 - Never select another Windows Terminal tab just to find a panel. Only refresh a
   panel in the already active tab; if its tab is not active, leave it untouched.
+- Never run `wt --help`, `wt <command> --help`, or unverified `wt` subcommands from
+  an agent tool: they open a new Windows Terminal window. Use only action commands
+  such as `wt -w 0 split-pane`. There is no `wt close-pane` command; panes can only
+  be closed by the user with `Ctrl+Shift+W`.
 
 ## Install and validate
 
