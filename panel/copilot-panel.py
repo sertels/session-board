@@ -6,11 +6,9 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 
-from rich import box
 from rich.console import Group
 from rich.layout import Layout
 from rich.live import Live
-from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
@@ -199,23 +197,14 @@ def active_sessions_panel(state, selected_id):
             format_time(session.get("updatedAt")),
             "[green]● aktif[/green]",
         )
-    return Panel(
-        table,
-        title="[bold cyan]1  Oturumlar[/bold cyan]",
-        border_style="cyan",
-        box=box.SIMPLE_HEAD,
-        padding=(0, 1),
-    )
+    return Group(Text("1  Oturumlar", style="bold cyan"), table)
 
 
 def current_task_panel(session, label):
     task = str(session.get("currentTask") or "Henüz görev kaydedilmedi.")
-    return Panel(
+    return Group(
+        Text(f"2  Görev · {label}", style="bold magenta"),
         Text(task, overflow="fold"),
-        title=f"[bold magenta]2  Görev · {label}[/bold magenta]",
-        border_style="magenta",
-        box=box.SIMPLE_HEAD,
-        padding=(0, 1),
     )
 
 
@@ -253,13 +242,7 @@ def todo_backlog_panel(session):
             ratio=1,
         ),
     )
-    return Panel(
-        columns,
-        title="[bold yellow]3  Todo / Backlog[/bold yellow]",
-        border_style="yellow",
-        box=box.SIMPLE_HEAD,
-        padding=(0, 1),
-    )
+    return Group(Text("3  Todo / Backlog", style="bold yellow"), columns)
 
 
 def unread_inboxes(state):
@@ -335,13 +318,7 @@ def messages_panel(session, state):
             ratio=1,
         ),
     )
-    return Panel(
-        columns,
-        title="[bold green]4  Mesajlar / Inbox[/bold green]",
-        border_style="green",
-        box=box.SIMPLE_HEAD,
-        padding=(0, 1),
-    )
+    return Group(Text("4  Mesajlar / Inbox", style="bold green"), columns)
 
 
 def make_layout(state, selector=None, working_directory=None):
