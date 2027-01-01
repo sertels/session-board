@@ -100,9 +100,12 @@ remain local and must not be added to this repository.
 
 ## Copilot CLI skill
 
-Copilot CLI automatically discovers the project skill at
-`.github/skills/session-board/SKILL.md` when working in this repository. It
-provides repository-specific install, update, and troubleshooting guidance.
+The installer copies the project skill from
+`.github/skills/session-board/SKILL.md` into
+`%USERPROFILE%\.copilot\skills\session-board\SKILL.md`. This makes it available
+across workspaces as the `/session-board` slash command. It provides
+repository-specific install, update, and troubleshooting guidance, including a
+safe panel refresh that does not switch Windows Terminal tabs.
 
 ## Tests
 

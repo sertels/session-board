@@ -17,6 +17,8 @@ repository's Session Board, its terminal panel, or its session hooks.
   private machine-local data. Never copy them into the repository or publish them.
 - Do not change GitHub repository visibility or publish a release unless the user
   explicitly requests that action.
+- Never select another Windows Terminal tab just to find a panel. Only refresh a
+  panel in the already active tab; if its tab is not active, leave it untouched.
 
 ## Install and validate
 
@@ -32,7 +34,8 @@ repository's Session Board, its terminal panel, or its session hooks.
 6. To refresh an existing panel, close only its old panel pane with
    `Ctrl+Shift+W` before starting the replacement. `Ctrl+C` can stop Python but
    leave an empty PowerShell pane behind. Confirm the tab has exactly one main
-   pane and one panel pane afterward.
+   pane and one panel pane afterward. Start the replacement in that same active
+   tab; do not activate or switch to another tab as part of the refresh.
 
 ## Project conventions
 

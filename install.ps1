@@ -5,19 +5,23 @@ $statusLineSource = Join-Path $PSScriptRoot "board\statusline.py"
 $bridgeSource = Join-Path $PSScriptRoot "bridge\copilot-bridge.py"
 $panelSource = Join-Path $PSScriptRoot "panel\copilot-panel.py"
 $profileSource = Join-Path $PSScriptRoot "profile\session-board-profile.ps1"
+$skillSource = Join-Path $PSScriptRoot ".github\skills\session-board\SKILL.md"
 $copilotDirectory = Join-Path $HOME ".copilot"
 $boardCliDestination = Join-Path $copilotDirectory "board_cli.py"
 $statusLineDestination = Join-Path $copilotDirectory "statusline.py"
 $bridgeDestination = Join-Path $HOME "copilot-bridge.py"
 $panelDestination = Join-Path $HOME "copilot-panel.py"
 $profileModuleDestination = Join-Path $copilotDirectory "session-board-profile.ps1"
+$skillDirectory = Join-Path $copilotDirectory "skills\session-board"
+$skillDestination = Join-Path $skillDirectory "SKILL.md"
 
 foreach ($source in @(
   $boardCliSource,
   $statusLineSource,
   $bridgeSource,
   $panelSource,
-  $profileSource
+  $profileSource,
+  $skillSource
 )) {
   if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
     throw "Required Session Board source not found: $source"
@@ -40,6 +44,19 @@ Copy-Item -LiteralPath $statusLineSource -Destination $statusLineDestination -Fo
 Copy-Item -LiteralPath $panelSource -Destination $panelDestination -Force
 Copy-Item -LiteralPath $bridgeSource -Destination $bridgeDestination -Force
 Copy-Item -LiteralPath $profileSource -Destination $profileModuleDestination -Force
+if (Test-Path -LiteralPath $skillDestination) {
+  if (-not (Test-Path -LiteralPath $skillDestination -PathType Leaf)) {
+    throw "Personal Session Board skill path exists but is not a file: $skillDestination"
+  }
+  $existingSkill = Get-Content -LiteralPath $skillDestination -Raw
+  $sourceSkill = Get-Content -LiteralPath $skillSource -Raw
+  if ($existingSkill -ne $sourceSkill) {
+    Write-Warning "Preserved your existing personal skill at $skillDestination."
+  }
+} else {
+  New-Item -ItemType Directory -Path $skillDirectory -Force | Out-Null
+  Copy-Item -LiteralPath $skillSource -Destination $skillDestination
+}
 
 $settingsPath = Join-Path $copilotDirectory "settings.json"
 if (Test-Path -LiteralPath $settingsPath -PathType Leaf) {
