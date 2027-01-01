@@ -758,7 +758,7 @@ def handoff_provenance(item):
     return ""
 
 
-def render_handoff(session, label, cli):
+def render_handoff(session):
     lines = [
         "# Handoff",
         "",
@@ -767,10 +767,6 @@ def render_handoff(session, label, cli):
         "Each open item is tagged with the machine and session that wrote it.",
         "Resume on another machine with `board_cli.py import-state`.",
         "",
-        f"- Machine: {platform.node()}",
-        f"- Session: {label}"
-        + (f" ({session.get('sessionId')})" if session.get("sessionId") else ""),
-        f"- CLI: {cli}",
         f"- Updated: {session.get('updatedAt') or utc_now()}",
         "",
         "## Current Task",
@@ -863,18 +859,12 @@ def command_export_state(args):
     session = state["sessions"].get(session_id)
     if not isinstance(session, dict):
         session = {}
-    label = (
-        alias_for_session(state, session_id)
-        or str(session.get("alias") or "")
-        or str(session_id)
-    )
-    cli = str(session.get("cli") or "copilot")
     out = args.out or handoff_default_path()
     directory = os.path.dirname(out)
     if directory:
         os.makedirs(directory, exist_ok=True)
     with open(out, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(render_handoff(session, label, cli))
+        handle.write(render_handoff(session))
     print(f"Wrote {out}")
 
 

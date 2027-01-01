@@ -262,8 +262,9 @@ class BoardCliHookTests(unittest.TestCase):
         self.assertIn("Pending thing", text)
         self.assertIn("Later thing", text)
         self.assertNotIn("Done thing", text)
-        self.assertIn("Machine:", text)
-        self.assertIn("source-session", text)
+        self.assertIn("Updated:", text)
+        self.assertNotIn("Machine:", text)
+        self.assertNotIn("- Session:", text)
 
         fresh = BOARD.new_state()
         fresh["activeSessionId"] = "fresh-session"
