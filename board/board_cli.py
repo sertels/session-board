@@ -635,8 +635,8 @@ def command_update(args):
             session["backlog"],
             session["itemIdCounter"],
         ) = parse_board_lists(
-            args.todos,
-            args.backlog,
+            args.todos if args.todos is not None else session.get("todos", []),
+            args.backlog if args.backlog is not None else session.get("backlog", []),
             session.get("todos", []),
             session.get("backlog", []),
             session.get("itemIdCounter", 1),
@@ -686,8 +686,16 @@ def build_parser():
 
     update_parser = commands.add_parser("update", help="Update the current task, todos, and backlog.")
     update_parser.add_argument("--task", required=True)
-    update_parser.add_argument("--todos", default="[]")
-    update_parser.add_argument("--backlog", default="[]")
+    update_parser.add_argument(
+        "--todos",
+        default=None,
+        help='JSON list of todos; omit to keep the current list ("[]" clears it).',
+    )
+    update_parser.add_argument(
+        "--backlog",
+        default=None,
+        help='JSON list of backlog items; omit to keep the current list ("[]" clears it).',
+    )
     update_parser.add_argument("--session")
     update_parser.set_defaults(handler=command_update)
 

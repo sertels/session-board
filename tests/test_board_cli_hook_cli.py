@@ -204,6 +204,37 @@ class BoardCliHookTests(unittest.TestCase):
         new = BOARD.load_state()["sessions"]["new-session"]
         self.assertEqual([item["title"] for item in new["backlog"]], ["Old backlog"])
 
+    def test_update_task_without_list_flags_preserves_todos_and_backlog(self):
+        state = BOARD.load_state()
+        state["activeSessionId"] = "session-id"
+        session = BOARD.ensure_session(state, "session-id")
+        session["todos"] = [{"id": "01", "title": "Old todo", "done": True}]
+        session["backlog"] = [{"id": "02", "title": "Old backlog"}]
+        session["itemIdCounter"] = 3
+        BOARD.save_state(state)
+
+        args = BOARD.build_parser().parse_args(["update", "--task", "New task"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            BOARD.command_update(args)
+
+        session = BOARD.load_state()["sessions"]["session-id"]
+        self.assertEqual(session["currentTask"], "New task")
+        self.assertEqual(
+            session["todos"], [{"id": "01", "title": "Old todo", "done": True}]
+        )
+        self.assertEqual(session["backlog"], [{"id": "02", "title": "Old backlog"}])
+        self.assertEqual(session["itemIdCounter"], 3)
+
+        args = BOARD.build_parser().parse_args(
+            ["update", "--task", "Another task", "--todos", "[]"]
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            BOARD.command_update(args)
+
+        session = BOARD.load_state()["sessions"]["session-id"]
+        self.assertEqual(session["todos"], [])
+        self.assertEqual(session["backlog"], [{"id": "02", "title": "Old backlog"}])
+
     def test_claude_session_end_marks_session_inactive(self):
         cwd = os.path.join("workspaces", "ArrowFlow")
         self.run_hook(

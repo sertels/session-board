@@ -42,6 +42,8 @@ PowerShell profile content, and adds only the Session Board hooks it needs. It
 does not modify `config.json` or replace a different custom status line.
 Run `python "$HOME\.copilot\board_cli.py" migrate-ids` once after upgrading to
 backfill IDs on existing Todo and Backlog items; later updates preserve IDs.
+`board_cli.py update --task "..."` keeps the current Todo and Backlog lists
+when `--todos`/`--backlog` are omitted; pass `"[]"` explicitly to clear one.
 
 Open a new PowerShell window, or reload the current profile once:
 
