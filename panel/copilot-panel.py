@@ -6,6 +6,8 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 
+from rich import box
+from rich.console import Group
 from rich.layout import Layout
 from rich.live import Live
 from rich.panel import Panel
@@ -174,7 +176,13 @@ def running_sessions(state):
 
 
 def active_sessions_panel(state, selected_id):
-    table = Table(expand=True, show_header=True, header_style="bold cyan")
+    table = Table(
+        expand=True,
+        show_header=True,
+        header_style="dim cyan",
+        box=None,
+        padding=(0, 1),
+    )
     table.add_column("Alias / oturum")
     table.add_column("ID", width=8)
     table.add_column("Güncelleme", width=10)
@@ -191,20 +199,34 @@ def active_sessions_panel(state, selected_id):
             format_time(session.get("updatedAt")),
             "[green]● aktif[/green]",
         )
-    return Panel(table, title="[bold]1. Aktif Oturumlar & Aliaslar[/bold]", border_style="cyan")
+    return Panel(
+        table,
+        title="[bold cyan]1  Oturumlar[/bold cyan]",
+        border_style="cyan",
+        box=box.SIMPLE_HEAD,
+        padding=(0, 1),
+    )
 
 
 def current_task_panel(session, label):
     task = str(session.get("currentTask") or "Henüz görev kaydedilmedi.")
     return Panel(
         Text(task, overflow="fold"),
-        title=f"[bold]2. Şu An Uğraşılan İş — {label}[/bold]",
+        title=f"[bold magenta]2  Görev · {label}[/bold magenta]",
         border_style="magenta",
+        box=box.SIMPLE_HEAD,
+        padding=(0, 1),
     )
 
 
 def todo_backlog_panel(session):
-    todos = Table(expand=True, show_header=True, header_style="bold green")
+    todos = Table(
+        expand=True,
+        show_header=True,
+        header_style="dim green",
+        box=None,
+        padding=(0, 1),
+    )
     todos.add_column("Durum", width=8)
     todos.add_column("Todo")
     items = session.get("todos", [])
@@ -219,7 +241,7 @@ def todo_backlog_panel(session):
                 title, done = str(item), False
             todos.add_row("[green]✓[/green]" if done else "[yellow]…[/yellow]", title)
 
-    backlog = Table(expand=True, show_header=False, header_style="bold yellow")
+    backlog = Table(expand=True, show_header=False, box=None, padding=(0, 1))
     backlog.add_column("Backlog")
     items = session.get("backlog", [])
     if not isinstance(items, list) or not items:
@@ -230,10 +252,22 @@ def todo_backlog_panel(session):
 
     columns = Layout()
     columns.split_row(
-        Layout(Panel(todos, title="[bold]Todo[/bold]", border_style="green"), ratio=1),
-        Layout(Panel(backlog, title="[bold]Backlog[/bold]", border_style="yellow"), ratio=1),
+        Layout(
+            Group(Text("Todo", style="bold green"), todos),
+            ratio=1,
+        ),
+        Layout(
+            Group(Text("Backlog", style="bold yellow"), backlog),
+            ratio=1,
+        ),
     )
-    return Panel(columns, title="[bold]3. Todo & Backlog[/bold]", border_style="yellow")
+    return Panel(
+        columns,
+        title="[bold yellow]3  Todo / Backlog[/bold yellow]",
+        border_style="yellow",
+        box=box.SIMPLE_HEAD,
+        padding=(0, 1),
+    )
 
 
 def unread_inboxes(state):
@@ -249,7 +283,13 @@ def unread_inboxes(state):
 
 
 def messages_panel(session, state):
-    messages = Table(expand=True, show_header=True, header_style="bold green")
+    messages = Table(
+        expand=True,
+        show_header=True,
+        header_style="dim green",
+        box=None,
+        padding=(0, 1),
+    )
     messages.add_column("Saat", width=10)
     messages.add_column("Son kullanıcı mesajları")
     history = session.get("messages", [])
@@ -276,7 +316,13 @@ def messages_panel(session, state):
                 text, timestamp = str(item), None
             messages.add_row(format_time(timestamp), text)
 
-    inbox = Table(expand=True, show_header=True, header_style="bold yellow")
+    inbox = Table(
+        expand=True,
+        show_header=True,
+        header_style="dim yellow",
+        box=None,
+        padding=(0, 1),
+    )
     inbox.add_column("Hedef / gönderen", width=16)
     inbox.add_column("Okunmamış mesaj")
     unread = unread_inboxes(state)
@@ -288,10 +334,22 @@ def messages_panel(session, state):
             inbox.add_row(f"{target} ← {sender}", str(item.get("message") or ""))
     columns = Layout()
     columns.split_row(
-        Layout(Panel(messages, title="[bold]Son Mesajlar[/bold]", border_style="green"), ratio=1),
-        Layout(Panel(inbox, title="[bold]Inbox[/bold]", border_style="yellow"), ratio=1),
+        Layout(
+            Group(Text("Son Mesajlar", style="bold green"), messages),
+            ratio=1,
+        ),
+        Layout(
+            Group(Text("Inbox", style="bold yellow"), inbox),
+            ratio=1,
+        ),
     )
-    return Panel(columns, title="[bold]4. Oturum Mesajları & Bekleyen Kuyruk[/bold]", border_style="green")
+    return Panel(
+        columns,
+        title="[bold green]4  Mesajlar / Inbox[/bold green]",
+        border_style="green",
+        box=box.SIMPLE_HEAD,
+        padding=(0, 1),
+    )
 
 
 def make_layout(state, selector=None, working_directory=None):
@@ -306,7 +364,7 @@ def make_layout(state, selector=None, working_directory=None):
         display_state["sessions"] = dict(state["sessions"])
         display_state["sessions"][session_id] = session
     session_count = len(running_sessions(display_state))
-    sessions_height = max(6, session_count + 5)
+    sessions_height = max(4, session_count + 3)
     layout = Layout()
     layout.split_column(
         Layout(
@@ -314,7 +372,7 @@ def make_layout(state, selector=None, working_directory=None):
             name="sessions",
             size=sessions_height,
         ),
-        Layout(current_task_panel(session, label), name="task", size=5),
+        Layout(current_task_panel(session, label), name="task", size=3),
         Layout(todo_backlog_panel(session), name="todos", ratio=2),
         Layout(messages_panel(session, state), name="messages", ratio=3),
     )
