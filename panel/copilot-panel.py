@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from rich.console import Group
 from rich.layout import Layout
 from rich.live import Live
+from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
 
@@ -197,13 +198,13 @@ def active_sessions_panel(state, selected_id):
             format_time(session.get("updatedAt")),
             "[green]● aktif[/green]",
         )
-    return Group(Text("1  Oturumlar", style="bold cyan"), table)
+    return Group(Rule("1  Oturumlar", style="cyan", align="left"), table)
 
 
 def current_task_panel(session, label):
     task = str(session.get("currentTask") or "Henüz görev kaydedilmedi.")
     return Group(
-        Text(f"2  Görev · {label}", style="bold magenta"),
+        Rule(f"2  Görev · {label}", style="magenta", align="left"),
         Text(task, overflow="fold"),
     )
 
@@ -242,7 +243,7 @@ def todo_backlog_panel(session):
             ratio=1,
         ),
     )
-    return Group(Text("3  Todo / Backlog", style="bold yellow"), columns)
+    return Group(Rule("3  Todo / Backlog", style="yellow", align="left"), columns)
 
 
 def unread_inboxes(state):
@@ -318,7 +319,7 @@ def messages_panel(session, state):
             ratio=1,
         ),
     )
-    return Group(Text("4  Mesajlar / Inbox", style="bold green"), columns)
+    return Group(Rule("4  Mesajlar / Inbox", style="green", align="left"), columns)
 
 
 def make_layout(state, selector=None, working_directory=None):
