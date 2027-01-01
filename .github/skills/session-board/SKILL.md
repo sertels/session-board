@@ -44,3 +44,5 @@ repository's Session Board, its terminal panel, or its session hooks.
 - Windows installer: `install.ps1`.
 - The panel reads local state from `$HOME\.copilot\dashboard-state.json`.
 - Keep panel labels in English and preserve the distinct Copilot and Claude icons.
+- Todo and Backlog are independently scrollable in the panel: `Tab` switches
+  focus, arrows move by one item, and `PageUp`/`PageDown` move by a page.

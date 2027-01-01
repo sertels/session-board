@@ -14,6 +14,7 @@ $panelDestination = Join-Path $HOME "copilot-panel.py"
 $profileModuleDestination = Join-Path $copilotDirectory "session-board-profile.ps1"
 $skillDirectory = Join-Path $copilotDirectory "skills\session-board"
 $skillDestination = Join-Path $skillDirectory "SKILL.md"
+$skillMarkerPath = Join-Path $skillDirectory ".session-board-managed.sha256"
 
 foreach ($source in @(
   $boardCliSource,
@@ -48,14 +49,34 @@ if (Test-Path -LiteralPath $skillDestination) {
   if (-not (Test-Path -LiteralPath $skillDestination -PathType Leaf)) {
     throw "Personal Session Board skill path exists but is not a file: $skillDestination"
   }
-  $existingSkill = Get-Content -LiteralPath $skillDestination -Raw
-  $sourceSkill = Get-Content -LiteralPath $skillSource -Raw
-  if ($existingSkill -ne $sourceSkill) {
+  $sourceHash = (Get-FileHash -LiteralPath $skillSource -Algorithm SHA256).Hash
+  $installedHash = (Get-FileHash -LiteralPath $skillDestination -Algorithm SHA256).Hash
+  $managedHash = $null
+  if (Test-Path -LiteralPath $skillMarkerPath -PathType Leaf) {
+    $managedHash = (Get-Content -LiteralPath $skillMarkerPath -Raw).Trim()
+  }
+  if ($installedHash -eq $managedHash -and $installedHash -ne $sourceHash) {
+    Copy-Item -LiteralPath $skillSource -Destination $skillDestination -Force
+    $installedHash = $sourceHash
+  }
+  if ($installedHash -eq $sourceHash) {
+    [System.IO.File]::WriteAllText(
+      $skillMarkerPath,
+      $sourceHash + [Environment]::NewLine,
+      [System.Text.UTF8Encoding]::new($false)
+    )
+  } else {
     Write-Warning "Preserved your existing personal skill at $skillDestination."
   }
 } else {
   New-Item -ItemType Directory -Path $skillDirectory -Force | Out-Null
   Copy-Item -LiteralPath $skillSource -Destination $skillDestination
+  $sourceHash = (Get-FileHash -LiteralPath $skillSource -Algorithm SHA256).Hash
+  [System.IO.File]::WriteAllText(
+    $skillMarkerPath,
+    $sourceHash + [Environment]::NewLine,
+    [System.Text.UTF8Encoding]::new($false)
+  )
 }
 
 $settingsPath = Join-Path $copilotDirectory "settings.json"

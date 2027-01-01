@@ -242,12 +242,33 @@ def current_task_panel(session, label):
     )
 
 
-def todo_backlog_panel(session):
+def visible_items(items, offset, max_rows, empty_message):
+    if not items:
+        return [Text(empty_message, style="dim")], 0, "0/0"
+
+    max_rows = max(1, max_rows)
+    last_offset = max(0, len(items) - max_rows)
+    offset = min(max(0, int(offset)), last_offset)
+    end = min(offset + max_rows, len(items))
+    return items[offset:end], offset, f"{offset + 1}-{end}/{len(items)}"
+
+
+def todo_list_rows(screen_height, sessions_height):
+    remaining_height = max(3, screen_height - sessions_height - 3)
+    todo_height = remaining_height * 3 // 5
+    return max(1, todo_height - 2)
+
+
+def todo_backlog_panel(session, scroll_state=None, visible_rows=10):
+    if scroll_state is None:
+        scroll_state = {"active": "todo", "todo_offset": 0, "backlog_offset": 0}
+    active_list = scroll_state.get("active")
+    if active_list not in {"todo", "backlog"}:
+        active_list = "todo"
+
     todo_lines = []
     items = session.get("todos", [])
-    if not isinstance(items, list) or not items:
-        todo_lines.append(Text("No todos", style="dim"))
-    else:
+    if isinstance(items, list):
         for item in items:
             if isinstance(item, dict):
                 title = str(item.get("title") or "")
@@ -255,29 +276,105 @@ def todo_backlog_panel(session):
             else:
                 title, done = str(item), False
             marker = ("✓", "green") if done else ("…", "yellow")
-            todo_lines.append(Text.assemble((marker[0], marker[1]), " ", title))
+            todo_lines.append(
+                Text.assemble(
+                    (marker[0], marker[1]),
+                    " ",
+                    title,
+                    overflow="ellipsis",
+                    no_wrap=True,
+                )
+            )
 
     backlog_lines = []
     items = session.get("backlog", [])
-    if not isinstance(items, list) or not items:
-        backlog_lines.append(Text("No backlog items", style="dim"))
-    else:
-        for item in items:
-            backlog_lines.append(Text(str(item), overflow="fold"))
+    if isinstance(items, list):
+        backlog_lines = [
+            Text(str(item), overflow="ellipsis", no_wrap=True) for item in items
+        ]
+
+    todo_lines, scroll_state["todo_offset"], todo_range = visible_items(
+        todo_lines,
+        scroll_state.get("todo_offset", 0),
+        visible_rows,
+        "No todos",
+    )
+    backlog_lines, scroll_state["backlog_offset"], backlog_range = visible_items(
+        backlog_lines,
+        scroll_state.get("backlog_offset", 0),
+        visible_rows,
+        "No backlog items",
+    )
 
     columns = Layout()
     columns.split_row(
         Layout(
-            Group(Rule("Todo", style="green", align="center"), *todo_lines),
+            Group(
+                Rule(
+                    ("▶ " if active_list == "todo" else "")
+                    + f"Todo · {todo_range}",
+                    style="green",
+                    align="center",
+                ),
+                *todo_lines,
+            ),
             ratio=1,
         ),
         Layout(VerticalDivider(), size=3),
         Layout(
-            Group(Rule("Backlog", style="yellow", align="center"), *backlog_lines),
+            Group(
+                Rule(
+                    ("▶ " if active_list == "backlog" else "")
+                    + f"Backlog · {backlog_range}",
+                    style="yellow",
+                    align="center",
+                ),
+                *backlog_lines,
+            ),
             ratio=1,
         ),
     )
-    return columns
+    return Group(
+        Text("Tab: switch list · ↑/↓: scroll · PgUp/PgDn: page", style="dim"),
+        columns,
+    )
+
+
+def handle_panel_key(scroll_state, key):
+    if key == "\t":
+        scroll_state["active"] = (
+            "backlog" if scroll_state.get("active") == "todo" else "todo"
+        )
+        return
+
+    increments = {"up": -1, "down": 1, "page_up": -5, "page_down": 5}
+    if key not in increments:
+        return
+
+    active_list = scroll_state.get("active", "todo")
+    if active_list not in {"todo", "backlog"}:
+        active_list = "todo"
+    offset_key = f"{active_list}_offset"
+    scroll_state[offset_key] = max(
+        0, int(scroll_state.get(offset_key, 0)) + increments[key]
+    )
+
+
+def poll_panel_input(scroll_state):
+    if os.name != "nt":
+        return
+
+    import msvcrt
+
+    key_codes = {"H": "up", "P": "down", "I": "page_up", "Q": "page_down"}
+    while msvcrt.kbhit():
+        key = msvcrt.getwch()
+        if key == "\t":
+            handle_panel_key(scroll_state, key)
+        elif key in {"\x00", "\xe0"}:
+            code = msvcrt.getwch()
+            if code in key_codes:
+                handle_panel_key(scroll_state, key_codes[code])
 
 
 def unread_inboxes(state):
@@ -357,7 +454,9 @@ def messages_panel(session, state):
     return columns
 
 
-def make_layout(state, selector=None, working_directory=None):
+def make_layout(
+    state, selector=None, working_directory=None, scroll_state=None, screen_height=24
+):
     session_id, session = select_session(state, selector, working_directory)
     if not session_id:
         session_id = ""
@@ -370,6 +469,9 @@ def make_layout(state, selector=None, working_directory=None):
         display_state["sessions"][session_id] = session
     session_count = len(running_sessions(display_state))
     sessions_height = max(4, session_count + 3)
+    visible_rows = todo_list_rows(screen_height, sessions_height)
+    if scroll_state is None:
+        scroll_state = {"active": "todo", "todo_offset": 0, "backlog_offset": 0}
     layout = Layout()
     layout.split_column(
         Layout(
@@ -382,11 +484,15 @@ def make_layout(state, selector=None, working_directory=None):
             name="task",
             size=3,
         ),
-        Layout(todo_backlog_panel(session), name="todos", ratio=2),
+        Layout(
+            todo_backlog_panel(session, scroll_state, visible_rows),
+            name="todos",
+            ratio=3,
+        ),
         Layout(
             Padding(messages_panel(session, state), (1, 0, 0, 0)),
             name="messages",
-            ratio=3,
+            ratio=2,
         ),
     )
     return layout
@@ -402,9 +508,19 @@ def main():
     parser.add_argument("--shutdown-file", help="Exit when this file appears.")
     args = parser.parse_args()
     selector = args.alias or args.session
+    scroll_state = {"active": "todo", "todo_offset": 0, "backlog_offset": 0}
     with Live(refresh_per_second=2, screen=True) as live:
         while True:
-            live.update(make_layout(load_state(), selector, args.cwd))
+            poll_panel_input(scroll_state)
+            live.update(
+                make_layout(
+                    load_state(),
+                    selector,
+                    args.cwd,
+                    scroll_state,
+                    live.console.size.height,
+                )
+            )
             if args.shutdown_file and os.path.exists(args.shutdown_file):
                 os.remove(args.shutdown_file)
                 break

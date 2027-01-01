@@ -68,6 +68,55 @@ class PanelCliLabelTests(unittest.TestCase):
         self.assertEqual(layout["task"].renderable.top, 1)
         self.assertEqual(layout["messages"].renderable.top, 1)
 
+    def test_todo_and_backlog_lists_scroll_independently(self):
+        session = {
+            "todos": [{"title": f"todo-{index}", "done": False} for index in range(10)],
+            "backlog": [f"backlog-{index}" for index in range(8)],
+        }
+        scroll_state = {
+            "active": "backlog",
+            "todo_offset": 4,
+            "backlog_offset": 3,
+        }
+        output = io.StringIO()
+        console = Console(file=output, width=100, record=True)
+
+        console.print(PANEL.todo_backlog_panel(session, scroll_state, visible_rows=3))
+
+        rendered = console.export_text()
+        self.assertIn("Tab: switch list", rendered)
+        self.assertIn("↑/↓: scroll", rendered)
+        self.assertIn("▶ Backlog · 4-6/8", rendered)
+        self.assertIn("todo-4", rendered)
+        self.assertIn("todo-6", rendered)
+        self.assertNotIn("todo-3", rendered)
+        self.assertIn("backlog-3", rendered)
+        self.assertIn("backlog-5", rendered)
+        self.assertNotIn("backlog-2", rendered)
+
+    def test_scroll_keys_switch_and_page_the_focused_list(self):
+        scroll_state = {"active": "todo", "todo_offset": 0, "backlog_offset": 0}
+
+        PANEL.handle_panel_key(scroll_state, "down")
+        self.assertEqual(scroll_state["todo_offset"], 1)
+        PANEL.handle_panel_key(scroll_state, "page_down")
+        self.assertEqual(scroll_state["todo_offset"], 6)
+        PANEL.handle_panel_key(scroll_state, "\t")
+        PANEL.handle_panel_key(scroll_state, "up")
+
+        self.assertEqual(scroll_state["active"], "backlog")
+        self.assertEqual(scroll_state["backlog_offset"], 0)
+
+    def test_todo_backlog_region_has_more_room_on_taller_terminals(self):
+        self.assertGreater(
+            PANEL.todo_list_rows(screen_height=40, sessions_height=4),
+            PANEL.todo_list_rows(screen_height=24, sessions_height=4),
+        )
+        self.assertEqual(
+            PANEL.todo_list_rows(screen_height=8, sessions_height=4),
+            1,
+        )
+
     def test_running_claude_session_does_not_require_copilot_pipe(self):
         state = {
             "sessions": {

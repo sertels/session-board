@@ -8,6 +8,8 @@ and unread inbox messages.
 
 - Opens a side-by-side panel for a Copilot CLI workspace.
 - Marks the session attached to the current panel with a green `▶`.
+- Gives Todo and Backlog more panel height and lets you scroll each list
+  independently with `Tab`, arrow keys, and `PageUp`/`PageDown`.
 - Resumes the latest Copilot session associated with the current workspace when
   `copilot` is run without arguments.
 - Displays Copilot and Claude Code sessions with distinct icons.
@@ -82,6 +84,11 @@ Session state and aliases are stored in
 settings. User-specific state, virtual environments, and credentials should
 remain local and must not be added to this repository.
 
+## Security reporting
+
+Report vulnerabilities through GitHub's private vulnerability reporting feature.
+See [SECURITY.md](SECURITY.md) for the disclosure policy.
+
 ## Install on another computer
 
 1. Clone the public repository:
@@ -105,7 +112,8 @@ The installer copies the project skill from
 `%USERPROFILE%\.copilot\skills\session-board\SKILL.md`. This makes it available
 across workspaces as the `/session-board` slash command. It provides
 repository-specific install, update, and troubleshooting guidance, including a
-safe panel refresh that does not switch Windows Terminal tabs.
+safe panel refresh that does not switch Windows Terminal tabs. The installer
+updates its own unchanged skill copy and preserves a personalized existing skill.
 
 ## Tests
 
