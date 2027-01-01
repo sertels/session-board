@@ -64,3 +64,13 @@ için yeniden başlatılmalıdır.
 
 Bağımlılıklar kurulduktan sonra PowerShell'de `python -m unittest discover -s tests`
 çalıştırın.
+
+## Copilot CLI skill
+
+Copilot CLI, depodaki `.github/skills/session-board/SKILL.md` yönergelerini
+proje içinde otomatik keşfeder. Skill; kurulum, güncelleme ve sorun giderme
+işlerini Session Board deposunun bağlamında yürütmek içindir.
+
+## Lisans
+
+MIT lisansı için `LICENSE` dosyasına bakın.

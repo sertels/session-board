@@ -18,7 +18,8 @@ class PanelCliLabelTests(unittest.TestCase):
         copilot = PANEL.session_cli_label({"cli": "copilot"}, "ArrowFlow", False)
         claude = PANEL.session_cli_label({"cli": "claude"}, "ArrowFlow", False)
 
-        self.assertIn("Copilot", copilot.plain)
+        self.assertNotIn("Copilot", copilot.plain)
+        self.assertTrue(copilot.plain.startswith("●"))
         self.assertIn("Claude", claude.plain)
         self.assertNotEqual(copilot.plain[0], claude.plain[0])
 
@@ -37,10 +38,30 @@ class PanelCliLabelTests(unittest.TestCase):
         rendered = console.export_text()
         self.assertIn("Sessions", rendered)
         self.assertIn("CLI / session", rendered)
-        self.assertIn("Copilot", rendered)
+        self.assertNotIn("Copilot", rendered)
+        self.assertIn("●", rendered)
         self.assertIn("Claude", rendered)
         self.assertIn("Updated", rendered)
         self.assertNotIn("Oturumlar", rendered)
+
+    def test_task_and_messages_have_one_line_spacing(self):
+        state = {
+            "sessions": {"session-id": {"active": True}},
+            "aliases": {},
+            "inboxes": {},
+        }
+
+        with patch.object(PANEL, "running_sessions", return_value=[]):
+            layout = PANEL.make_layout(state, "session-id")
+
+        self.assertEqual(
+            [child.name for child in layout.children],
+            ["sessions", "task", "todos", "messages"],
+        )
+        self.assertIsInstance(layout["task"].renderable, PANEL.Padding)
+        self.assertIsInstance(layout["messages"].renderable, PANEL.Padding)
+        self.assertEqual(layout["task"].renderable.top, 1)
+        self.assertEqual(layout["messages"].renderable.top, 1)
 
     def test_running_claude_session_does_not_require_copilot_pipe(self):
         state = {

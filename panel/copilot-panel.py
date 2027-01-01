@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from rich.console import Group
 from rich.layout import Layout
 from rich.live import Live
+from rich.padding import Padding
 from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
@@ -147,10 +148,10 @@ def session_cli(session):
 def session_cli_label(session, label, selected):
     cli, icon, style = session_cli(session)
     alias_style = "bold" if selected else ""
+    cli_label = [] if cli == "Copilot" else [(" ", style), (cli, style)]
     return Text.assemble(
         (icon, style),
-        (" ", style),
-        (cli, style),
+        *cli_label,
         (" · ", "dim"),
         (label, alias_style),
     )
@@ -375,9 +376,17 @@ def make_layout(state, selector=None, working_directory=None):
             name="sessions",
             size=sessions_height,
         ),
-        Layout(current_task_panel(session, label), name="task", size=3),
+        Layout(
+            Padding(current_task_panel(session, label), (1, 0, 0, 0)),
+            name="task",
+            size=3,
+        ),
         Layout(todo_backlog_panel(session), name="todos", ratio=2),
-        Layout(messages_panel(session, state), name="messages", ratio=3),
+        Layout(
+            Padding(messages_panel(session, state), (1, 0, 0, 0)),
+            name="messages",
+            ratio=3,
+        ),
     )
     return layout
 
