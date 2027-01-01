@@ -1,76 +1,116 @@
 # Session Board
 
-Windows Copilot CLI ve Claude Code oturumları için yerel durum panosu,
-oturumlar arası inbox ve Windows Terminal yan paneli.
+A local Windows Terminal dashboard for GitHub Copilot CLI and Claude Code
+sessions. It tracks each session's current task, todos, backlog, recent prompts,
+and unread inbox messages.
 
-## Kurulum
+## Features
 
-PowerShell'de depo klasöründen:
+- Opens a side-by-side panel for a Copilot CLI workspace.
+- Resumes the latest Copilot session associated with the current workspace when
+  `copilot` is run without arguments.
+- Displays Copilot and Claude Code sessions with distinct icons.
+- Queues messages between session aliases and wakes an available Copilot
+  session through its local PTY bridge.
+- Stores dashboard state on the local machine, not in the repository.
+
+## Install
+
+From the repository directory in PowerShell:
 
 ```powershell
 python -m pip install -r requirements.txt
 .\install.ps1
 ```
 
-Installer Python bağımlılıklarını, board CLI'yi, statusline'ı, PTY bridge'ini ve
-paneli kullanıcı profiline kurar. Mevcut Copilot ve Claude ayarları,
-talimatlar ve PowerShell profili korunur; eksik Session Board hook'ları eklenir.
-Copilot veya Claude oturumları panelde CLI simgesiyle gösterilir.
-`config.json` değiştirilmez. Mevcut başka bir custom statusline varsa installer
-onu korur.
+The installer installs the board CLI, status line, PTY bridge, and panel into
+your user profile. It preserves existing Copilot and Claude Code settings and
+PowerShell profile content, and adds only the Session Board hooks it needs. It
+does not modify `config.json` or replace a different custom status line.
 
-Yeni bir PowerShell penceresi açın (veya mevcut pencerede bir kez `. $PROFILE`
-çalıştırın), çalışma klasörünüze gidin ve `copilot` yazın. Wrapper klasöre ait
-en güncel oturumu devam ettirir ve Windows Terminal'de oturuma özel yan paneli
-açar. `copilot` normal şekilde çıkınca panel de kapanır.
+Open a new PowerShell window, or reload the current profile once:
 
-## Oturumlar arası mesajlaşma ve wake
+```powershell
+. $PROFILE
+```
 
-`python "$HOME\.copilot\board_cli.py" send --target "<alias>" --msg "<mesaj>"`
-mesajı alıcının yerel inbox kuyruğuna ekler. Alıcı bridge'i çalışıyorsa named
-pipe `\\.\pipe\copilot-<alias>` üzerinden bridge'e wake isteği iletilir. Bridge,
-Copilot PTY'si boşaldığında kısa bir prompt'u **Enter ile gönderir**; Copilot'un
-`userPromptSubmitted` hook'u okunmamış inbox içeriğini `additionalContext` ile
-modele verir ve okundu olarak işaretler. Pipe'a yazma tek başına model teslimatı
-değildir; hook ve oturum yanıtı doğrulanmadan mesajın işlendiği varsayılmamalıdır.
-Bridge kapalıysa mesaj kuyrukta bekler ve sonraki oturum açılışında/prompt'unda
-alınır.
+Then go to a workspace and start Copilot:
 
-Bridge, Copilot TUI'nin fare izleme ANSI modlarını terminale iletmez. Böylece
-Windows Terminal'de fareyle metin seçimi çalışır; PTY içindeki TUI fare
-etkileşimi devre dışı kalır.
+```powershell
+copilot
+```
 
-`sessionStart`, `userPromptSubmitted` ve `postToolUse` hook'ları `settings.json`
-içine kurulur. Alias ve durum verileri `%USERPROFILE%\.copilot\dashboard-state.json`
-içinde tutulur. Bu kullanıcıya ve makineye özel JSON, Python `.venv` klasörü ve
-API anahtarları depoya eklenmez.
+The wrapper resumes the most recently updated session for that workspace, when
+one exists, and opens a matching Windows Terminal panel. When Copilot exits
+normally, its panel closes as well. If the workspace has no saved session, a
+new session starts.
 
-Claude Code kuruluysa installer, `%USERPROFILE%\.claude\settings.json` içindeki
-mevcut hook'ları koruyarak Session Board için `SessionStart`, `UserPromptSubmit`,
-`PostToolUse` ve `SessionEnd` hook'larını da ekler. Claude oturumları panelde Copilot oturumlarından ayrı alias ve simgeyle
-görünür (`✳ Claude`, `● Copilot`). Panel arayüzü İngilizcedir.
-Kurulum sırasında zaten açık olan Claude Code oturumları yeni hook'ları yüklemek
-için yeniden başlatılmalıdır.
+## Claude Code
 
-## Başka bilgisayara kurulum
+If Claude Code is installed or its settings file exists, the installer adds
+Session Board's `SessionStart`, `UserPromptSubmit`, `PostToolUse`, and
+`SessionEnd` hooks to `%USERPROFILE%\.claude\settings.json` while preserving
+existing hooks. Claude sessions appear separately from Copilot sessions with
+their own icon and alias. Restart Claude Code sessions that were already open
+during installation so they load the new hooks.
 
-1. `sertels/session-board` deposunu klonlayın.
-2. PowerShell'de depo klasöründen `python -m pip install -r requirements.txt` çalıştırın.
-3. `.\install.ps1` çalıştırın. Mevcut profili koruyarak hook ve wrapper
-   kurulumunu yapar; ayarlar yerel kullanıcıya göre oluşturulur.
-4. Yeni PowerShell penceresi açıp kendi workspace klasörünüzde `copilot` çalıştırın.
+## Session messaging
 
-## Testler
+Send a message to another session by alias:
 
-Bağımlılıklar kurulduktan sonra PowerShell'de `python -m unittest discover -s tests`
-çalıştırın.
+```powershell
+python "$HOME\.copilot\board_cli.py" send --target "ArrowFlow" --msg "Please review the latest changes."
+```
+
+Messages are queued in the recipient's local inbox. If its Copilot PTY bridge
+is running, the bridge sends a short wake prompt when the PTY is available.
+Copilot's `userPromptSubmitted` hook adds unread messages to model context and
+marks them as read. A successful pipe write alone does not guarantee that the
+message was delivered to or processed by the model. If the bridge is not
+running, the message remains queued for a later session start or prompt.
+
+The PTY bridge suppresses terminal mouse-tracking modes so text selection works
+in Windows Terminal. Mouse interaction inside the Copilot TUI is consequently
+disabled while the bridge is active.
+
+## Local data and privacy
+
+Session state and aliases are stored in
+`%USERPROFILE%\.copilot\dashboard-state.json`. Copilot hooks are configured in
+`%USERPROFILE%\.copilot\settings.json`; the installer preserves your existing
+settings. User-specific state, virtual environments, and credentials should
+remain local and must not be added to this repository.
+
+## Install on another computer
+
+1. Clone the public repository:
+
+   ```powershell
+   git clone https://github.com/sertels/session-board.git
+   cd session-board
+   ```
+2. Install dependencies:
+
+   ```powershell
+   python -m pip install -r requirements.txt
+   ```
+3. Run `.\install.ps1` from PowerShell.
+4. Open a new PowerShell window, go to a workspace, and run `copilot`.
 
 ## Copilot CLI skill
 
-Copilot CLI, depodaki `.github/skills/session-board/SKILL.md` yönergelerini
-proje içinde otomatik keşfeder. Skill; kurulum, güncelleme ve sorun giderme
-işlerini Session Board deposunun bağlamında yürütmek içindir.
+Copilot CLI automatically discovers the project skill at
+`.github/skills/session-board/SKILL.md` when working in this repository. It
+provides repository-specific install, update, and troubleshooting guidance.
 
-## Lisans
+## Tests
 
-MIT lisansı için `LICENSE` dosyasına bakın.
+After installing dependencies, run:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
