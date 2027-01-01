@@ -7,6 +7,7 @@ and unread inbox messages.
 ## Features
 
 - Opens a side-by-side panel for a Copilot CLI workspace.
+- Marks the session attached to the current panel with a green `▶`.
 - Resumes the latest Copilot session associated with the current workspace when
   `copilot` is run without arguments.
 - Displays Copilot and Claude Code sessions with distinct icons.

@@ -150,6 +150,7 @@ def session_cli_label(session, label, selected):
     alias_style = "bold" if selected else ""
     cli_label = [] if cli == "Copilot" else [(" ", style), (cli, style)]
     return Text.assemble(
+        ("▶ ", "bold green") if selected else ("  ", "dim"),
         (icon, style),
         *cli_label,
         (" · ", "dim"),
@@ -230,7 +231,7 @@ def active_sessions_panel(state, selected_id):
             format_time(session.get("updatedAt")),
             "[green]● active[/green]",
         )
-    return Group(Rule("Sessions", style="cyan", align="center"), table)
+    return Group(Rule("Sessions · ▶ this panel", style="cyan", align="center"), table)
 
 
 def current_task_panel(session, label):

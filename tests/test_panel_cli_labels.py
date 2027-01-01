@@ -19,9 +19,12 @@ class PanelCliLabelTests(unittest.TestCase):
         claude = PANEL.session_cli_label({"cli": "claude"}, "ArrowFlow", False)
 
         self.assertNotIn("Copilot", copilot.plain)
-        self.assertTrue(copilot.plain.startswith("●"))
+        self.assertTrue(copilot.plain.startswith("  ●"))
+        self.assertNotIn("▶", copilot.plain)
         self.assertIn("Claude", claude.plain)
-        self.assertNotEqual(copilot.plain[0], claude.plain[0])
+        self.assertNotEqual(copilot.plain[2], claude.plain[2])
+        selected = PANEL.session_cli_label({"cli": "copilot"}, "ArrowFlow", True)
+        self.assertTrue(selected.plain.startswith("▶ ●"))
 
     def test_active_sessions_panel_uses_english_cli_column(self):
         state = {"aliases": {}}
@@ -37,7 +40,9 @@ class PanelCliLabelTests(unittest.TestCase):
 
         rendered = console.export_text()
         self.assertIn("Sessions", rendered)
+        self.assertIn("▶ this panel", rendered)
         self.assertIn("CLI / session", rendered)
+        self.assertIn("▶", rendered)
         self.assertNotIn("Copilot", rendered)
         self.assertIn("●", rendered)
         self.assertIn("Claude", rendered)
