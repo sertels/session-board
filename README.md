@@ -20,6 +20,8 @@ and unread inbox messages.
   `Enter` opens details, and `Esc` returns to the board.
 - Gives Todo and Backlog more panel height and lets you scroll each list
   independently.
+- Auto-cleans completed Todo items from the panel list; the Todo header keeps
+  a `· N done` count so finished work is still visible at a glance.
 - Resumes the latest Copilot session associated with the current workspace when
   `copilot` is run without arguments.
 - Displays Copilot and Claude Code sessions with distinct icons.

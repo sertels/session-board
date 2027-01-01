@@ -289,29 +289,37 @@ def todo_rows(session):
         return rows
     for item in items:
         if isinstance(item, dict):
+            if item.get("done"):
+                # Completed work is auto-cleaned from the panel.
+                continue
             title = str(item.get("title") or "")
             description = str(item.get("description") or "")
             details = title
             if description and description != title:
                 details = f"{title}\n\n{description}" if title else description
-            done = bool(item.get("done"))
             item_id = str(item.get("id") or "")
         else:
             title = details = str(item)
-            done = False
             item_id = ""
-        metadata = "Completed" if done else "Pending"
+        metadata = "Pending"
         if item_id:
             metadata = f"[{item_id}] · {metadata}"
         rows.append(
             {
-                "summary": (f"[{item_id}] " if item_id else "")
-                + f"{'✓' if done else '…'} {title}",
+                "summary": (f"[{item_id}] " if item_id else "") + f"… {title}",
                 "details": details,
                 "metadata": metadata,
             }
         )
     return rows
+
+
+def todo_done_count(session):
+    return sum(
+        1
+        for item in session.get("todos") or []
+        if isinstance(item, dict) and item.get("done")
+    )
 
 
 def backlog_rows(session):
@@ -536,9 +544,11 @@ def todo_backlog_panel(
         "Tab: next list · ↑/↓: select · PgUp/PgDn: move 5 · Enter: details",
         style="dim",
     )
+    done_count = todo_done_count(session)
     todo_heading = Rule(
         ("▶ " if active_list == "todo" else "")
-        + f"Todo · {todo_range}",
+        + f"Todo · {todo_range}"
+        + (f" · {done_count} done" if done_count else ""),
         style="green",
         align="center",
     )

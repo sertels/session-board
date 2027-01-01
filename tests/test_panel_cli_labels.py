@@ -19,6 +19,25 @@ PANEL = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PANEL)
 
 
+class PanelTodoCleanupTests(unittest.TestCase):
+    def test_todo_rows_hide_completed_items_and_count_them(self):
+        session = {
+            "todos": [
+                {"id": "01", "title": "Done thing", "done": True},
+                {"id": "02", "title": "Open thing", "done": False},
+                {"id": "03", "title": "Also done", "done": True},
+            ]
+        }
+        rows = PANEL.todo_rows(session)
+        self.assertEqual([row["summary"] for row in rows], ["[02] … Open thing"])
+        self.assertEqual(PANEL.todo_done_count(session), 2)
+
+    def test_todo_done_count_tolerates_plain_string_items(self):
+        session = {"todos": ["legacy item", {"title": "x", "done": True}]}
+        self.assertEqual(len(PANEL.todo_rows(session)), 1)
+        self.assertEqual(PANEL.todo_done_count(session), 1)
+
+
 class PanelCliLabelTests(unittest.TestCase):
     def test_known_cli_labels_include_distinct_icons(self):
         copilot = PANEL.session_cli_label({"cli": "copilot"}, "shop-demo", False)

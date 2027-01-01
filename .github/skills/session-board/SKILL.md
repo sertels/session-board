@@ -40,6 +40,17 @@ summary; never publish its contents.
   explicitly requests that action.
 - Never select another Windows Terminal tab just to find a panel. Only refresh a
   panel in the already active tab; if its tab is not active, leave it untouched.
+- Refresh panels of other projects only when the user explicitly asks. Stop the
+  old panel process through its own `--shutdown-file` (never kill the parent
+  shell), then start the replacement in a new tab for that project with
+  `wt -w 0 new-tab --startingDirectory "<project>" --title "<alias>" python
+  "$HOME\copilot-panel.py" --cwd "<project>" --alias "<alias>" --shutdown-file
+  "<temp-path>.stop"`. Never stack another project's panel into the active tab
+  and never switch the user's active tab as part of the refresh.
+- After starting any panel, verify placement: find the new `copilot-panel.py`
+  process, confirm its parent is the intended Windows Terminal window, and
+  confirm no extra window or tab appeared. If it landed in the wrong place,
+  stop that panel via its shutdown file and retry; do not leave duplicates.
 - Never run `wt --help`, `wt <command> --help`, or unverified `wt` subcommands from
   an agent tool: they open a new Windows Terminal window. Use only action commands
   such as `wt -w 0 split-pane`. There is no `wt close-pane` command; panes can only
