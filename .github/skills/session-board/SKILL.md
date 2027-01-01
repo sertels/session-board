@@ -60,7 +60,7 @@ summary; never publish its contents.
 
 1. In Windows PowerShell, install dependencies with
    `python -m pip install -r requirements.txt` when needed.
-2. Run `.\install.ps1` from the repository root to install the board components
+2. Run `python install.py` from the repository root to install the board components
    without overwriting existing user settings.
    When enabling item IDs on existing data, run
    `python "$HOME\.copilot\board_cli.py" migrate-ids` once to backfill them.
@@ -83,7 +83,7 @@ summary; never publish its contents.
 
 - Panel source: `panel\copilot-panel.py`.
 - Hook and state CLI: `board\board_cli.py`.
-- Windows installer: `install.ps1`.
+- Windows installer: `install.py` (Python; the former `install.ps1` was replaced).
 - The panel reads local state from `$HOME\.copilot\dashboard-state.json`.
 - Keep panel labels in English and preserve the distinct Copilot and Claude icons.
 - Todo and Backlog share immutable per-session numeric IDs, displayed as `[01]`;

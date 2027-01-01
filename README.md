@@ -35,7 +35,7 @@ From the repository directory in PowerShell:
 
 ```powershell
 python -m pip install -r requirements.txt
-.\install.ps1
+python install.py
 ```
 
 The installer installs the board CLI, status line, PTY bridge, and panel into
@@ -151,7 +151,7 @@ See [SECURITY.md](SECURITY.md) for the disclosure policy.
    ```powershell
    python -m pip install -r requirements.txt
    ```
-3. Run `.\install.ps1` from PowerShell.
+3. Run `python install.py` from the repository directory.
 4. Open a new PowerShell window, go to a workspace, and run `copilot`.
 
 ## Copilot CLI skill
