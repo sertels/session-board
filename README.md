@@ -79,18 +79,19 @@ pending todos, and backlog to `docs/handoff.md`:
 python "$HOME\.copilot\board_cli.py" export-state
 ```
 
-The header records the machine name and session name so multiple developers
-can see who wrote the snapshot, and completed items are dropped. On another
-machine, clone the repository and import the snapshot into the current
-session:
+The header records the exporting machine and session, and every open item is
+tagged with the machine and session that wrote it (`- [ ] [03] Ship release
+(sertel-pc · session-board)`), so multiple developers can see who wrote each
+line. Completed items are dropped. On another machine, clone the repository
+and import the snapshot into the current session:
 
 ```powershell
 python "$HOME\.copilot\board_cli.py" import-state
 ```
 
-Import keeps stable item IDs and merges with the lists already in the
-session. Use `--out`/`--file` to point at a different path, and
-`--session` to target a specific session.
+Import keeps stable item IDs and writer tags, and merges with the lists
+already in the session. Use `--out`/`--file` to point at a different path,
+and `--session` to target a specific session.
 
 ## Claude Code
 

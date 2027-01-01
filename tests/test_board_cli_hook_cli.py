@@ -283,6 +283,111 @@ class BoardCliHookTests(unittest.TestCase):
         )
         self.assertEqual(imported["backlog"], [{"id": "03", "title": "Later thing"}])
 
+    def test_tool_hook_keeps_explicit_task_and_fills_placeholder(self):
+        state = BOARD.load_state()
+        state["activeSessionId"] = "tool-task-session"
+        session = BOARD.ensure_session(state, "tool-task-session")
+        session["currentTask"] = "Ship the panel fix"
+        BOARD.save_state(state)
+
+        self.run_hook(
+            {
+                "session_id": "tool-task-session",
+                "hook_event_name": "PostToolUse",
+                "toolName": "edit",
+            },
+            "copilot",
+        )
+        kept = BOARD.load_state()["sessions"]["tool-task-session"]["currentTask"]
+        self.assertEqual(kept, "Ship the panel fix")
+
+        state = BOARD.load_state()
+        state["sessions"]["tool-task-session"]["currentTask"] = "Last tool: read"
+        BOARD.save_state(state)
+        self.run_hook(
+            {
+                "session_id": "tool-task-session",
+                "hook_event_name": "PostToolUse",
+                "toolName": "powershell",
+            },
+            "copilot",
+        )
+        filled = BOARD.load_state()["sessions"]["tool-task-session"]["currentTask"]
+        self.assertEqual(filled, "Last tool: powershell")
+
+    def test_handoff_tags_each_open_item_with_its_writer(self):
+        state = BOARD.load_state()
+        state["activeSessionId"] = "writer-one"
+        session = BOARD.ensure_session(state, "writer-one")
+        session["alias"] = "writer-one"
+        BOARD.save_state(state)
+
+        args = BOARD.build_parser().parse_args(
+            [
+                "update",
+                "--task",
+                "Tagged handoff items",
+                "--todos",
+                '[{"id": "01", "title": "Written by writer-one", "done": false}]',
+                "--backlog",
+                '[{"id": "02", "title": "Later by writer-one"}]',
+            ]
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            BOARD.command_update(args)
+
+        written = BOARD.load_state()["sessions"]["writer-one"]
+        self.assertEqual(written["todos"][0]["by"], "writer-one")
+        self.assertEqual(written["todos"][0]["machine"], BOARD.platform.node())
+        self.assertEqual(written["backlog"][0]["by"], "writer-one")
+
+        out_path = os.path.join(self.temp_dir.name, "docs", "tagged-handoff.md")
+        args = BOARD.build_parser().parse_args(["export-state", "--out", out_path])
+        with contextlib.redirect_stdout(io.StringIO()):
+            BOARD.command_export_state(args)
+        with open(out_path, "r", encoding="utf-8") as handle:
+            text = handle.read()
+        machine = BOARD.platform.node()
+        self.assertIn(
+            f"- [ ] [01] Written by writer-one ({machine} · writer-one)", text
+        )
+        self.assertIn(
+            f"- [ ] [02] Later by writer-one ({machine} · writer-one)", text
+        )
+
+        fresh = BOARD.new_state()
+        fresh["activeSessionId"] = "reader-session"
+        fresh["sessions"]["reader-session"] = {"sessionId": "reader-session"}
+        BOARD.save_state(fresh)
+
+        args = BOARD.build_parser().parse_args(["import-state", "--file", out_path])
+        with contextlib.redirect_stdout(io.StringIO()):
+            BOARD.command_import_state(args)
+
+        imported = BOARD.load_state()["sessions"]["reader-session"]
+        self.assertEqual(imported["todos"][0]["title"], "Written by writer-one")
+        self.assertEqual(imported["todos"][0]["by"], "writer-one")
+        self.assertEqual(imported["todos"][0]["machine"], machine)
+        self.assertEqual(imported["backlog"][0]["by"], "writer-one")
+
+        # A second developer re-submits an imported item unchanged: the
+        # original writer tag must survive the carry-over.
+        args = BOARD.build_parser().parse_args(
+            [
+                "update",
+                "--task",
+                "Tagged handoff items",
+                "--todos",
+                '[{"id": "01", "title": "Written by writer-one", "done": false}]',
+            ]
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            BOARD.command_update(args)
+
+        carried = BOARD.load_state()["sessions"]["reader-session"]["todos"][0]
+        self.assertEqual(carried["by"], "writer-one")
+        self.assertEqual(carried["machine"], machine)
+
     def test_claude_session_end_marks_session_inactive(self):
         cwd = os.path.join("workspaces", "shop-demo")
         self.run_hook(
