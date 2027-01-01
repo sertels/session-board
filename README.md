@@ -81,8 +81,8 @@ pending todos, and backlog to `docs/handoff.md`:
 python "$HOME\.copilot\board_cli.py" export-state
 ```
 
-The header records the exporting machine and session, and every open item is
-tagged with the machine and session that wrote it (`- [ ] [03] Ship release
+The header carries only the snapshot timestamp; every open item is tagged with
+the machine and session that wrote it (`- [ ] [03] Ship release
 (sertel-pc · session-board)`), so multiple developers can see who wrote each
 line. Completed items are dropped. On another machine, clone the repository
 and import the snapshot into the current session:
@@ -121,7 +121,9 @@ running, the message remains queued for a later session start or prompt.
 
 The PTY bridge suppresses terminal mouse-tracking modes so text selection works
 in Windows Terminal. Mouse interaction inside the Copilot TUI is consequently
-disabled while the bridge is active.
+disabled while the bridge is active. It also maps the Windows Backspace key to
+the terminal DEL byte (`\x7f`) so the Copilot TUI deletes a single character
+instead of a whole word.
 
 ## Local data and privacy
 

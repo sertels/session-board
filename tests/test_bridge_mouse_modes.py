@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest import mock
 
 BRIDGE_PATH = Path(__file__).resolve().parents[1] / "bridge" / "copilot-bridge.py"
 SPEC = importlib.util.spec_from_file_location("session_board_bridge", BRIDGE_PATH)
@@ -36,6 +37,22 @@ class MouseTrackingFilterTests(unittest.TestCase):
 
                 self.assertEqual(first + second, expected)
                 self.assertEqual(pending, "")
+
+
+class TerminalKeyMappingTests(unittest.TestCase):
+    def test_backspace_sends_terminal_del_byte(self):
+        with mock.patch.object(BRIDGE.msvcrt, "getwch", return_value="\x08"):
+            self.assertEqual(BRIDGE.terminal_key(), "\x7f")
+
+    def test_plain_characters_pass_through(self):
+        with mock.patch.object(BRIDGE.msvcrt, "getwch", return_value="a"):
+            self.assertEqual(BRIDGE.terminal_key(), "a")
+
+    def test_extended_keys_map_to_escape_sequences(self):
+        with mock.patch.object(BRIDGE.msvcrt, "getwch", side_effect=["\xe0", "H"]):
+            self.assertEqual(BRIDGE.terminal_key(), "\x1b[A")
+        with mock.patch.object(BRIDGE.msvcrt, "getwch", side_effect=["\xe0", "S"]):
+            self.assertEqual(BRIDGE.terminal_key(), "\x1b[3~")
 
 
 if __name__ == "__main__":

@@ -165,6 +165,10 @@ def terminal_key():
             "I": "\x1b[5~",
             "Q": "\x1b[6~",
         }.get(extended, "")
+    if value == "\x08":
+        # Real terminals send DEL on Backspace; passing the raw Windows
+        # BS byte through makes some TUI input stacks delete whole words.
+        return "\x7f"
     return value
 
 
