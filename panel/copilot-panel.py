@@ -177,14 +177,12 @@ def session_cli(session):
 
 
 def session_cli_label(session, label, selected):
-    cli, icon, style = session_cli(session)
+    _cli, icon, style = session_cli(session)
     alias_style = "bold" if selected else ""
-    cli_label = [(" ", style), (cli, style)]
     return Text.assemble(
         ("▶ ", "bold green") if selected else ("  ", "dim"),
         (icon, style),
-        *cli_label,
-        (" · ", "dim"),
+        (" ", style),
         (label, alias_style),
     )
 
@@ -246,7 +244,7 @@ def active_sessions_panel(state, selected_id):
         box=None,
         padding=(0, 1),
     )
-    table.add_column("CLI / session")
+    table.add_column("Session")
     table.add_column("ID", width=8)
     table.add_column("Updated", width=10)
     table.add_column("Status", width=8)

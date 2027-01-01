@@ -101,14 +101,14 @@ class BoardCliHookTests(unittest.TestCase):
             {
                 "session_id": "claude-session",
                 "hook_event_name": "SessionStart",
-                "cwd": os.path.join("workspaces", "ArrowFlow"),
+                "cwd": os.path.join("workspaces", "shop-demo"),
             },
             "claude",
         )
 
         session = BOARD.load_state()["sessions"]["claude-session"]
         self.assertEqual(session["cli"], "claude")
-        self.assertEqual(session["alias"], "claude-ArrowFlow")
+        self.assertEqual(session["alias"], "claude-shop-demo")
         self.assertTrue(session["active"])
 
     def test_new_session_inherits_previous_work_and_closes_old_sessions(self):
@@ -284,7 +284,7 @@ class BoardCliHookTests(unittest.TestCase):
         self.assertEqual(imported["backlog"], [{"id": "03", "title": "Later thing"}])
 
     def test_claude_session_end_marks_session_inactive(self):
-        cwd = os.path.join("workspaces", "ArrowFlow")
+        cwd = os.path.join("workspaces", "shop-demo")
         self.run_hook(
             {
                 "session_id": "claude-session",
@@ -308,7 +308,7 @@ class BoardCliHookTests(unittest.TestCase):
 
     def test_claude_hook_returns_claude_context_shape(self):
         state = BOARD.load_state()
-        state["inboxes"]["claude-ArrowFlow"] = [
+        state["inboxes"]["claude-shop-demo"] = [
             {
                 "read": False,
                 "fromAlias": "session-board",
@@ -321,7 +321,7 @@ class BoardCliHookTests(unittest.TestCase):
             {
                 "session_id": "claude-session",
                 "hook_event_name": "UserPromptSubmit",
-                "cwd": os.path.join("workspaces", "ArrowFlow"),
+                "cwd": os.path.join("workspaces", "shop-demo"),
                 "prompt": "Check the dashboard.",
             },
             "claude",

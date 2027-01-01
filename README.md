@@ -106,7 +106,7 @@ during installation so they load the new hooks.
 Send a message to another session by alias:
 
 ```powershell
-python "$HOME\.copilot\board_cli.py" send --target "ArrowFlow" --msg "Please review the latest changes."
+python "$HOME\.copilot\board_cli.py" send --target "shop-demo" --msg "Please review the latest changes."
 ```
 
 Messages are queued in the recipient's local inbox. If its Copilot PTY bridge

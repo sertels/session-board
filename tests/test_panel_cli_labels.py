@@ -21,22 +21,25 @@ SPEC.loader.exec_module(PANEL)
 
 class PanelCliLabelTests(unittest.TestCase):
     def test_known_cli_labels_include_distinct_icons(self):
-        copilot = PANEL.session_cli_label({"cli": "copilot"}, "ArrowFlow", False)
-        claude = PANEL.session_cli_label({"cli": "claude"}, "ArrowFlow", False)
+        copilot = PANEL.session_cli_label({"cli": "copilot"}, "shop-demo", False)
+        claude = PANEL.session_cli_label({"cli": "claude"}, "notes-app", False)
 
-        self.assertIn("Copilot", copilot.plain)
+        self.assertNotIn("Copilot", copilot.plain)
         self.assertTrue(copilot.plain.startswith("  ●"))
         self.assertNotIn("▶", copilot.plain)
-        self.assertIn("Claude", claude.plain)
+        self.assertIn("shop-demo", copilot.plain)
+        self.assertNotIn("Claude", claude.plain)
+        self.assertTrue(claude.plain.startswith("  ✳"))
+        self.assertIn("notes-app", claude.plain)
         self.assertNotEqual(copilot.plain[2], claude.plain[2])
-        selected = PANEL.session_cli_label({"cli": "copilot"}, "ArrowFlow", True)
+        selected = PANEL.session_cli_label({"cli": "copilot"}, "shop-demo", True)
         self.assertTrue(selected.plain.startswith("▶ ●"))
 
-    def test_active_sessions_panel_uses_english_cli_column(self):
+    def test_active_sessions_panel_uses_english_session_column(self):
         state = {"aliases": {}}
         sessions = [
-            ("copilot-id", {"cli": "copilot", "alias": "ArrowFlow"}),
-            ("claude-id", {"cli": "claude", "alias": "ilac-takip"}),
+            ("copilot-id", {"cli": "copilot", "alias": "shop-demo"}),
+            ("claude-id", {"cli": "claude", "alias": "notes-app"}),
         ]
         output = io.StringIO()
         console = Console(file=output, width=100, record=True)
@@ -47,11 +50,15 @@ class PanelCliLabelTests(unittest.TestCase):
         rendered = console.export_text()
         self.assertIn("Sessions", rendered)
         self.assertIn("▶ this panel", rendered)
-        self.assertIn("CLI / session", rendered)
+        self.assertNotIn("CLI / session", rendered)
+        self.assertIn("Session", rendered)
         self.assertIn("▶", rendered)
-        self.assertIn("Copilot", rendered)
+        self.assertNotIn("Copilot", rendered)
+        self.assertNotIn("Claude", rendered)
         self.assertIn("●", rendered)
-        self.assertIn("Claude", rendered)
+        self.assertIn("✳", rendered)
+        self.assertIn("shop-demo", rendered)
+        self.assertIn("notes-app", rendered)
         self.assertIn("Updated", rendered)
         self.assertNotIn("Oturumlar", rendered)
 
@@ -420,8 +427,8 @@ class PanelCliLabelTests(unittest.TestCase):
                 "copilot-id": {"cli": "copilot", "active": True},
             },
             "aliases": {
-                "claude-ArrowFlow": "claude-id",
-                "ArrowFlow": "copilot-id",
+                "claude-shop-demo": "claude-id",
+                "shop-demo": "copilot-id",
             },
         }
 
