@@ -35,6 +35,10 @@ değildir; hook ve oturum yanıtı doğrulanmadan mesajın işlendiği varsayıl
 Bridge kapalıysa mesaj kuyrukta bekler ve sonraki oturum açılışında/prompt'unda
 alınır.
 
+Bridge, Copilot TUI'nin fare izleme ANSI modlarını terminale iletmez. Böylece
+Windows Terminal'de fareyle metin seçimi çalışır; PTY içindeki TUI fare
+etkileşimi devre dışı kalır.
+
 `sessionStart`, `userPromptSubmitted` ve `postToolUse` hook'ları `settings.json`
 içine kurulur. Alias ve durum verileri `%USERPROFILE%\.copilot\dashboard-state.json`
 içinde tutulur. Bu kullanıcıya ve makineye özel JSON, Python `.venv` klasörü ve

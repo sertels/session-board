@@ -16,6 +16,8 @@ from winpty import PtyProcess
 WAKE_TEXT = "Gelen kutunda yeni mesaj var, kontrol et ve gereğini yap"
 WAKE_IDLE_SECONDS = 2.0
 READ_SIZE = 4096
+MOUSE_TRACKING_MODES = {"1000", "1001", "1002", "1003", "1005", "1006", "1015", "1016"}
+MOUSE_TRACKING_RESET = "\x1b[?1000;1001;1002;1003;1005;1006;1015;1016l"
 
 
 def safe_alias(value):
@@ -37,17 +39,71 @@ def set_terminal_title(alias):
     sys.stdout.flush()
 
 
+def disable_terminal_mouse_tracking():
+    sys.stdout.write(MOUSE_TRACKING_RESET)
+    sys.stdout.flush()
+
+
+def filter_mouse_tracking_modes(text, pending=""):
+    text = pending + text
+    output = []
+    index = 0
+    while index < len(text):
+        if text[index] != "\x1b":
+            output.append(text[index])
+            index += 1
+            continue
+        if index + 1 >= len(text):
+            return "".join(output), text[index:]
+        if text[index + 1] != "[":
+            output.append(text[index])
+            index += 1
+            continue
+
+        final_index = index + 2
+        while final_index < len(text) and not 0x40 <= ord(text[final_index]) <= 0x7E:
+            final_index += 1
+        if final_index >= len(text):
+            if len(text) - index > 128:
+                output.append(text[index])
+                index += 1
+                continue
+            return "".join(output), text[index:]
+
+        body = text[index + 2 : final_index]
+        final = text[final_index]
+        if final in "hl" and body.startswith("?") and body[1:].replace(";", "").isdigit():
+            modes = body[1:].split(";")
+            remaining = [mode for mode in modes if mode not in MOUSE_TRACKING_MODES]
+            if len(remaining) != len(modes):
+                if remaining:
+                    output.append("\x1b[?" + ";".join(remaining) + final)
+                index = final_index + 1
+                continue
+
+        output.append(text[index : final_index + 1])
+        index = final_index + 1
+
+    return "".join(output), ""
+
+
 def read_output(process, alias, output_state, output_lock, stop_event):
+    pending = ""
     while not stop_event.is_set():
         try:
             chunk = process.read(READ_SIZE)
         except EOFError:
+            if pending:
+                sys.stdout.write(pending)
+                sys.stdout.flush()
             stop_event.set()
             return
         if chunk:
             with output_lock:
                 output_state[0] = time.monotonic()
-            sys.stdout.write(chunk)
+            visible, pending = filter_mouse_tracking_modes(chunk, pending)
+            if visible:
+                sys.stdout.write(visible)
             set_terminal_title(alias)
             sys.stdout.flush()
 
@@ -179,6 +235,7 @@ def main():
 
     size = shutil.get_terminal_size((80, 24))
     set_terminal_title(alias)
+    disable_terminal_mouse_tracking()
     process = PtyProcess.spawn(
         ["copilot.exe"] + copilot_args,
         cwd=args.cwd,
@@ -223,6 +280,7 @@ def main():
         if process.isalive():
             process.close(force=True)
         output_thread.join(timeout=1)
+        disable_terminal_mouse_tracking()
     return 0
 
 
