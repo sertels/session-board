@@ -36,6 +36,65 @@ class BoardCliHookTests(unittest.TestCase):
                 BOARD.handle_hook(cli)
         return output.getvalue()
 
+    def test_item_ids_are_unique_stable_and_shared_across_todo_and_backlog(self):
+        todos, backlog, next_id = BOARD.parse_board_lists(
+            json.dumps(
+                [
+                    {"title": "Keep task", "done": True},
+                    {"title": "Promote task", "done": False},
+                ]
+            ),
+            json.dumps(["New backlog"]),
+            [{"id": "01", "title": "Keep task", "done": True}],
+            [{"id": "02", "title": "Promote task"}],
+            next_id=3,
+        )
+
+        self.assertEqual([item["id"] for item in todos], ["01", "02"])
+        self.assertEqual([item["id"] for item in backlog], ["03"])
+        self.assertEqual(next_id, 4)
+
+        moved_todos, moved_backlog, next_id = BOARD.parse_board_lists(
+            json.dumps([{"id": "02", "title": "Promote task", "done": False}]),
+            json.dumps(["Keep task", "New backlog", "Another backlog"]),
+            todos,
+            backlog,
+            next_id=next_id,
+        )
+
+        self.assertEqual([item["id"] for item in moved_todos], ["02"])
+        self.assertEqual([item["id"] for item in moved_backlog], ["01", "03", "04"])
+        self.assertEqual(next_id, 5)
+
+    def test_ensure_session_migrates_legacy_lists_without_reusing_ids(self):
+        state = {
+            "sessions": {
+                "session-id": {
+                    "todos": ["First todo"],
+                    "backlog": ["First backlog"],
+                    "itemIdCounter": 1,
+                }
+            }
+        }
+
+        session = BOARD.ensure_session(state, "session-id")
+
+        self.assertEqual(session["todos"][0]["id"], "01")
+        self.assertEqual(session["backlog"][0]["id"], "02")
+        self.assertEqual(session["itemIdCounter"], 3)
+
+        session["todos"] = []
+        next_todos, next_backlog, next_id = BOARD.parse_board_lists(
+            "[]",
+            json.dumps(["New todo"]),
+            session["todos"],
+            session["backlog"],
+            session["itemIdCounter"],
+        )
+        self.assertEqual(next_backlog[0]["id"], "03")
+        self.assertEqual(next_id, 4)
+        self.assertEqual(next_todos, [])
+
     def test_claude_session_start_records_cli_and_namespaced_alias(self):
         self.run_hook(
             {
@@ -50,6 +109,100 @@ class BoardCliHookTests(unittest.TestCase):
         self.assertEqual(session["cli"], "claude")
         self.assertEqual(session["alias"], "claude-ArrowFlow")
         self.assertTrue(session["active"])
+
+    def test_new_session_inherits_previous_work_and_closes_old_sessions(self):
+        cwd = os.path.join("workspaces", "SessionBoard")
+        self.run_hook(
+            {
+                "session_id": "old-session",
+                "hook_event_name": "SessionStart",
+                "cwd": cwd,
+            },
+            "copilot",
+        )
+        state = BOARD.load_state()
+        old = state["sessions"]["old-session"]
+        old["currentTask"] = "Refactor the panel"
+        old["todos"] = [{"id": "01", "title": "Old todo", "done": False}]
+        old["backlog"] = [{"id": "02", "title": "Old backlog"}]
+        old["itemIdCounter"] = 3
+        BOARD.save_state(state)
+
+        self.run_hook(
+            {
+                "session_id": "new-session",
+                "hook_event_name": "SessionStart",
+                "cwd": cwd,
+            },
+            "copilot",
+        )
+
+        state = BOARD.load_state()
+        new = state["sessions"]["new-session"]
+        self.assertEqual(new["currentTask"], "Refactor the panel")
+        self.assertEqual([item["title"] for item in new["todos"]], ["Old todo"])
+        self.assertEqual([item["title"] for item in new["backlog"]], ["Old backlog"])
+        self.assertEqual(new["itemIdCounter"], 3)
+        self.assertEqual(new["inheritedFrom"], "old-session")
+        self.assertEqual(state["sessions"]["old-session"]["handedOffTo"], "new-session")
+        self.assertFalse(state["sessions"]["old-session"]["active"])
+
+    def test_handoff_runs_once_and_skips_sessions_in_other_folders(self):
+        cwd = os.path.join("workspaces", "SessionBoard")
+        self.run_hook(
+            {
+                "session_id": "old-session",
+                "hook_event_name": "SessionStart",
+                "cwd": cwd,
+            },
+            "copilot",
+        )
+        state = BOARD.load_state()
+        old = state["sessions"]["old-session"]
+        old["backlog"] = [{"id": "01", "title": "Old backlog"}]
+        old["itemIdCounter"] = 2
+        BOARD.save_state(state)
+
+        self.run_hook(
+            {
+                "session_id": "other-folder-session",
+                "hook_event_name": "SessionStart",
+                "cwd": os.path.join("workspaces", "OtherProject"),
+            },
+            "copilot",
+        )
+        other = BOARD.load_state()["sessions"]["other-folder-session"]
+        self.assertNotIn("inheritedFrom", other)
+
+        self.run_hook(
+            {
+                "session_id": "new-session",
+                "hook_event_name": "SessionStart",
+                "cwd": cwd,
+            },
+            "copilot",
+        )
+        state = BOARD.load_state()
+        new = state["sessions"]["new-session"]
+        self.assertEqual([item["title"] for item in new["backlog"]], ["Old backlog"])
+        self.assertEqual(new["inheritedFrom"], "old-session")
+
+        state = BOARD.load_state()
+        state["sessions"]["old-session"]["backlog"].append(
+            {"id": "02", "title": "Late backlog"}
+        )
+        BOARD.save_state(state)
+        self.run_hook(
+            {
+                "session_id": "new-session",
+                "hook_event_name": "UserPromptSubmit",
+                "cwd": cwd,
+                "prompt": "Continue the work.",
+            },
+            "copilot",
+        )
+        new = BOARD.load_state()["sessions"]["new-session"]
+        self.assertEqual([item["title"] for item in new["backlog"]], ["Old backlog"])
 
     def test_claude_session_end_marks_session_inactive(self):
         cwd = os.path.join("workspaces", "ArrowFlow")

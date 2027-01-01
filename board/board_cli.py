@@ -1,4 +1,5 @@
 import argparse
+import copy
 import ctypes
 import json
 import os
@@ -162,6 +163,43 @@ def resolve_session_id(state, selector):
     return str(session_id) if session_id else None
 
 
+def normalize_directory(path):
+    return os.path.normcase(os.path.normpath(str(path or "")))
+
+
+def find_handoff_source(state, session_id, cwd):
+    target = normalize_directory(cwd)
+    if not target:
+        return None
+    best = None
+    for other_id, other in state["sessions"].items():
+        if other_id == session_id or not isinstance(other, dict):
+            continue
+        if normalize_directory(other.get("workingDirectory")) != target:
+            continue
+        has_work = bool(str(other.get("currentTask") or "").strip()) or bool(
+            other.get("todos")
+        ) or bool(other.get("backlog"))
+        if not has_work:
+            continue
+        if best is None or str(other.get("updatedAt") or "") > str(
+            best.get("updatedAt") or ""
+        ):
+            best = other
+    return best
+
+
+def inherit_previous_work(session, source):
+    task = str(source.get("currentTask") or "")
+    if task and not task.startswith("Last tool:"):
+        session["currentTask"] = task
+    session["todos"] = copy.deepcopy(source.get("todos") or [])
+    session["backlog"] = copy.deepcopy(source.get("backlog") or [])
+    session["itemIdCounter"] = int(source.get("itemIdCounter") or 1)
+    session["inheritedFrom"] = source.get("sessionId")
+    ensure_item_ids(session)
+
+
 def ensure_session(state, session_id):
     session = state["sessions"].get(session_id)
     if not isinstance(session, dict):
@@ -171,6 +209,7 @@ def ensure_session(state, session_id):
     session.setdefault("todos", [])
     session.setdefault("backlog", [])
     session.setdefault("messages", [])
+    ensure_item_ids(session)
     state["sessions"][session_id] = session
     return session
 
@@ -257,6 +296,25 @@ def handle_hook(cli):
             alias = safe_alias(alias)
             session["alias"] = alias
             state["aliases"][alias] = session_id
+        if not session_ended and not session.get("handoffChecked"):
+            directory = cwd or session.get("workingDirectory") or ""
+            target = normalize_directory(directory)
+            if target:
+                session["handoffChecked"] = True
+                is_empty = not (
+                    str(session.get("currentTask") or "").strip()
+                    or session.get("todos")
+                    or session.get("backlog")
+                )
+                source = find_handoff_source(state, session_id, directory)
+                if is_empty and source:
+                    inherit_previous_work(session, source)
+                    source["handedOffTo"] = session_id
+                for other_id, other in state["sessions"].items():
+                    if other_id == session_id or not isinstance(other, dict):
+                        continue
+                    if normalize_directory(other.get("workingDirectory")) == target:
+                        other["active"] = False
         if not session_ended:
             state["activeSessionId"] = session_id
 
@@ -300,6 +358,8 @@ def handle_hook(cli):
 
 
 def parse_string_list(raw, label):
+    if isinstance(raw, list):
+        return raw
     value = str(raw or "").strip()
     if not value:
         return []
@@ -314,25 +374,136 @@ def parse_string_list(raw, label):
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
-def parse_todos(raw, existing):
-    parsed = parse_string_list(raw, "--todos")
-    if not isinstance(existing, list):
-        existing = []
-    previous = {
-        str(item.get("title")): bool(item.get("done"))
-        for item in existing
-        if isinstance(item, dict) and item.get("title")
-    }
-    todos = []
-    for item in parsed:
-        if isinstance(item, dict):
-            title = str(item.get("title") or "").strip()
-            if title:
-                todos.append({"title": title, "done": bool(item.get("done", False))})
-        elif str(item).strip():
-            title = str(item).strip()
-            todos.append({"title": title, "done": previous.get(title, False)})
-    return todos
+def parse_board_lists(
+    todos_raw, backlog_raw, existing_todos, existing_backlog, next_id=1
+):
+    existing_rows = []
+    for list_name, items in (
+        ("todo", existing_todos),
+        ("backlog", existing_backlog),
+    ):
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if isinstance(item, dict):
+                title = str(item.get("title") or item.get("text") or "").strip()
+                if not title:
+                    continue
+                existing_rows.append(
+                    {
+                        "list": list_name,
+                        "id": str(item.get("id") or "").strip(),
+                        "title": title,
+                        "done": bool(item.get("done", False)),
+                        "description": str(item.get("description") or ""),
+                    }
+                )
+            elif str(item).strip():
+                existing_rows.append(
+                    {
+                        "list": list_name,
+                        "id": "",
+                        "title": str(item).strip(),
+                        "done": False,
+                        "description": "",
+                    }
+                )
+
+    previous_by_id = {}
+    previous_by_title = {}
+    try:
+        next_number = max(1, int(next_id))
+    except (TypeError, ValueError):
+        next_number = 1
+    for row in existing_rows:
+        if row["id"]:
+            previous_by_id.setdefault(row["id"], row)
+            if row["id"].isdigit():
+                next_number = max(next_number, int(row["id"]) + 1)
+        previous_by_title.setdefault(row["title"], []).append(row)
+
+    used_ids = set()
+    used_previous = set()
+
+    def parse_list(raw, list_name, include_done):
+        nonlocal next_number
+        result = []
+        parsed = parse_string_list(raw, "--todos" if include_done else "--backlog")
+        for item in parsed:
+            if isinstance(item, dict):
+                title = str(item.get("title") or item.get("text") or "").strip()
+                requested_id = str(item.get("id") or "").strip()
+            else:
+                title = str(item).strip()
+                requested_id = ""
+            if not title:
+                continue
+
+            previous = previous_by_id.get(requested_id) if requested_id else None
+            if previous and (
+                previous["id"] in used_ids or id(previous) in used_previous
+            ):
+                previous = None
+            if previous is None:
+                candidates = [
+                    row
+                    for row in previous_by_title.get(title, [])
+                    if row["id"] not in used_ids and id(row) not in used_previous
+                ]
+                previous = next(
+                    (row for row in candidates if row["list"] == list_name),
+                    candidates[0] if candidates else None,
+                )
+            if previous:
+                used_previous.add(id(previous))
+
+            item_id = requested_id or (previous["id"] if previous else "")
+            if not item_id:
+                while True:
+                    item_id = f"{next_number:02d}"
+                    next_number += 1
+                    if item_id not in used_ids:
+                        break
+            if item_id in used_ids:
+                raise ValueError(f"Duplicate item ID: {item_id}")
+            used_ids.add(item_id)
+            if item_id.isdigit():
+                next_number = max(next_number, int(item_id) + 1)
+
+            row = {"id": item_id, "title": title}
+            if include_done:
+                if isinstance(item, dict) and "done" in item:
+                    row["done"] = bool(item["done"])
+                else:
+                    row["done"] = previous["done"] if previous else False
+            description = (
+                str(item.get("description") or "")
+                if isinstance(item, dict)
+                else ""
+            )
+            if not description and previous:
+                description = previous["description"]
+            if description:
+                row["description"] = description
+            result.append(row)
+        return result
+
+    todos = parse_list(todos_raw, "todo", True)
+    backlog = parse_list(backlog_raw, "backlog", False)
+    return todos, backlog, next_number
+
+
+def ensure_item_ids(session):
+    todos, backlog, next_id = parse_board_lists(
+        session.get("todos", []),
+        session.get("backlog", []),
+        session.get("todos", []),
+        session.get("backlog", []),
+        session.get("itemIdCounter", 1),
+    )
+    session["todos"] = todos
+    session["backlog"] = backlog
+    session["itemIdCounter"] = next_id
 
 
 def wake_target(target):
@@ -459,17 +630,43 @@ def command_update(args):
             raise ValueError("No current session; start Copilot or use --session.")
         session = ensure_session(state, session_id)
         session["currentTask"] = args.task
-        session["todos"] = parse_todos(args.todos, session.get("todos", []))
-        session["backlog"] = [
-            str(item).strip()
-            for item in parse_string_list(args.backlog, "--backlog")
-            if str(item).strip()
-        ]
+        (
+            session["todos"],
+            session["backlog"],
+            session["itemIdCounter"],
+        ) = parse_board_lists(
+            args.todos,
+            args.backlog,
+            session.get("todos", []),
+            session.get("backlog", []),
+            session.get("itemIdCounter", 1),
+        )
         session["updatedAt"] = utc_now()
         return session_id
 
     session_id, _ = mutate_state(update)
     print(f"Updated board for {session_id}.")
+
+
+def command_migrate_ids(args):
+    def update(state):
+        if args.session:
+            session_id = resolve_session_id(state, args.session)
+            session = state["sessions"].get(session_id)
+            if not isinstance(session, dict):
+                raise ValueError(f"Unknown session: {args.session}")
+            ensure_item_ids(session)
+            return 1
+
+        count = 0
+        for session in state["sessions"].values():
+            if isinstance(session, dict):
+                ensure_item_ids(session)
+                count += 1
+        return count
+
+    count, _ = mutate_state(update)
+    print(f"Assigned stable item IDs in {count} session(s).")
 
 
 def build_parser():
@@ -493,6 +690,12 @@ def build_parser():
     update_parser.add_argument("--backlog", default="[]")
     update_parser.add_argument("--session")
     update_parser.set_defaults(handler=command_update)
+
+    migrate_parser = commands.add_parser(
+        "migrate-ids", help="Assign stable IDs to existing todos and backlog items."
+    )
+    migrate_parser.add_argument("--session")
+    migrate_parser.set_defaults(handler=command_migrate_ids)
 
     hook_parser = commands.add_parser("hook", help="Handle a CLI hook JSON event.")
     hook_parser.add_argument("--cli", choices=("copilot", "claude"), default="copilot")

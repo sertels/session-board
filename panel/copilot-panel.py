@@ -20,12 +20,28 @@ COPILOT_HOME = os.environ.get(
 )
 STATE_FILE = os.path.join(COPILOT_HOME, "dashboard-state.json")
 SESSION_STATE_DIR = os.path.join(COPILOT_HOME, "session-state")
+TODO_BACKLOG_STACK_WIDTH = 100
 
 
 class VerticalDivider:
     def __rich_console__(self, console, options):
         height = max(1, options.height or 1)
         yield Text("\n".join("│" for _ in range(height)), style="dim", justify="center")
+
+
+class ScrollableText:
+    def __init__(self, text, offset=0):
+        self.text = str(text or "")
+        self.offset = max(0, int(offset))
+
+    def __rich_console__(self, console, options):
+        width = max(1, options.max_width)
+        lines = Text(self.text, overflow="fold").wrap(console, width)
+        height = max(1, options.height or len(lines))
+        last_offset = max(0, len(lines) - height)
+        start = min(self.offset, last_offset)
+        visible = lines[start : start + height]
+        yield Text("\n").join(visible)
 
 
 def load_state():
@@ -253,128 +269,385 @@ def visible_items(items, offset, max_rows, empty_message):
     return items[offset:end], offset, f"{offset + 1}-{end}/{len(items)}"
 
 
+def todo_rows(session):
+    rows = []
+    items = session.get("todos", [])
+    if not isinstance(items, list):
+        return rows
+    for item in items:
+        if isinstance(item, dict):
+            title = str(item.get("title") or "")
+            description = str(item.get("description") or "")
+            details = title
+            if description and description != title:
+                details = f"{title}\n\n{description}" if title else description
+            done = bool(item.get("done"))
+            item_id = str(item.get("id") or "")
+        else:
+            title = details = str(item)
+            done = False
+            item_id = ""
+        metadata = "Completed" if done else "Pending"
+        if item_id:
+            metadata = f"[{item_id}] · {metadata}"
+        rows.append(
+            {
+                "summary": (f"[{item_id}] " if item_id else "")
+                + f"{'✓' if done else '…'} {title}",
+                "details": details,
+                "metadata": metadata,
+            }
+        )
+    return rows
+
+
+def backlog_rows(session):
+    rows = []
+    items = session.get("backlog", [])
+    if not isinstance(items, list):
+        return rows
+    for item in items:
+        if isinstance(item, dict):
+            title = str(item.get("title") or "")
+            description = str(item.get("description") or "")
+            details = title
+            if description and description != title:
+                details = f"{title}\n\n{description}" if title else description
+            item_id = str(item.get("id") or "")
+            metadata = f"[{item_id}]" if item_id else "Backlog"
+        else:
+            title = details = str(item)
+            item_id = ""
+            metadata = "Backlog"
+        rows.append(
+            {
+                "summary": f"[{item_id}] {title}" if item_id else title,
+                "details": details,
+                "metadata": metadata,
+            }
+        )
+    return rows
+
+
+def recent_message_rows(session):
+    history = session.get("messages", [])
+    if not isinstance(history, list):
+        return []
+
+    def sort_key(indexed_item):
+        index, item = indexed_item
+        timestamp = item.get("timestamp") if isinstance(item, dict) else None
+        try:
+            parsed = datetime.fromisoformat(str(timestamp).replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.astimezone(timezone.utc)
+        except (TypeError, ValueError, OverflowError, OSError):
+            return datetime.min.replace(tzinfo=timezone.utc) + timedelta(seconds=index)
+
+    recent = sorted(enumerate(history), key=sort_key, reverse=True)[:10]
+    rows = []
+    for _, item in recent:
+        if isinstance(item, dict):
+            text = str(item.get("text") or "").strip()
+            timestamp = item.get("timestamp")
+        else:
+            text, timestamp = str(item), None
+        rows.append(
+            {
+                "summary": text.replace("\n", " "),
+                "details": text,
+                "metadata": f"Time: {format_time(timestamp)}",
+                "time": format_time(timestamp),
+            }
+        )
+    return rows
+
+
+def inbox_rows(state):
+    rows = []
+    for target, item in unread_inboxes(state)[:20]:
+        sender = str(item.get("fromAlias") or item.get("fromSessionId") or "?")
+        text = str(item.get("message") or "")
+        summary = text.replace("\n", " ")
+        rows.append(
+            {
+                "summary": f"{target} ← {sender}: {summary}",
+                "details": text,
+                "metadata": (
+                    f"To: {target} · From: {sender} · "
+                    f"Received: {format_time(item.get('createdAt'))}"
+                ),
+                "sender": sender,
+                "target": target,
+                "message": text,
+            }
+        )
+    return rows
+
+
+def panel_rows(session, state, list_name):
+    if list_name == "todo":
+        return todo_rows(session)
+    if list_name == "backlog":
+        return backlog_rows(session)
+    if list_name == "messages":
+        return recent_message_rows(session)
+    if list_name == "inbox":
+        return inbox_rows(state)
+    return []
+
+
+PANEL_LISTS = ("todo", "backlog", "messages", "inbox")
+
+
+def selected_row(session, state, scroll_state):
+    active = scroll_state.get("active", "todo")
+    rows = panel_rows(session, state, active)
+    index = min(
+        max(0, int(scroll_state.get(f"{active}_selected", 0))),
+        max(0, len(rows) - 1),
+    )
+    return active, rows[index] if rows else None
+
+
+def details_panel(session, state, scroll_state):
+    active, row = selected_row(session, state, scroll_state)
+    if not row:
+        return Group(
+            Rule("Details", style="cyan", align="center"),
+            Text("No item selected.", style="dim"),
+            Text("Esc: back to board", style="dim"),
+        )
+
+    label = {
+        "todo": "Todo",
+        "backlog": "Backlog",
+        "messages": "Recent Message",
+        "inbox": "Inbox Message",
+    }.get(active, "Details")
+    layout = Layout()
+    layout.split_column(
+        Layout(
+            Group(
+                Rule(f"{label} Details", style="cyan", align="center"),
+                Text(row.get("metadata", ""), style="dim"),
+            ),
+            size=3,
+        ),
+        Layout(
+            ScrollableText(
+                row.get("details", ""), scroll_state.get("detail_offset", 0)
+            ),
+            name="detail-body",
+            ratio=1,
+        ),
+        Layout(
+            Text("↑/↓: scroll · PgUp/PgDn: page · Esc: back to board", style="dim"),
+            size=1,
+        ),
+    )
+    return layout
+
+
 def todo_list_rows(screen_height, sessions_height):
     remaining_height = max(3, screen_height - sessions_height - 3)
     todo_height = remaining_height * 3 // 5
     return max(1, todo_height - 2)
 
 
-def todo_backlog_panel(session, scroll_state=None, visible_rows=10):
+def list_pairs_are_stacked(screen_width, layout_mode):
+    if layout_mode == "stacked":
+        return True
+    if layout_mode == "columns":
+        return False
+    return screen_width < TODO_BACKLOG_STACK_WIDTH
+
+
+def paired_list_rows(visible_rows, stacked):
+    if stacked:
+        return max(1, (visible_rows - 1) // 2)
+    return visible_rows
+
+
+def todo_backlog_panel(
+    session,
+    scroll_state=None,
+    visible_rows=10,
+    screen_width=120,
+    layout_mode="auto",
+):
     if scroll_state is None:
-        scroll_state = {"active": "todo", "todo_offset": 0, "backlog_offset": 0}
+        scroll_state = {"active": "todo"}
     active_list = scroll_state.get("active")
-    if active_list not in {"todo", "backlog"}:
+    if active_list not in PANEL_LISTS:
         active_list = "todo"
-
-    todo_lines = []
-    items = session.get("todos", [])
-    if isinstance(items, list):
-        for item in items:
-            if isinstance(item, dict):
-                title = str(item.get("title") or "")
-                done = bool(item.get("done"))
-            else:
-                title, done = str(item), False
-            marker = ("✓", "green") if done else ("…", "yellow")
-            todo_lines.append(
-                Text.assemble(
-                    (marker[0], marker[1]),
-                    " ",
-                    title,
-                    overflow="ellipsis",
-                    no_wrap=True,
-                )
-            )
-
-    backlog_lines = []
-    items = session.get("backlog", [])
-    if isinstance(items, list):
-        backlog_lines = [
-            Text(str(item), overflow="ellipsis", no_wrap=True) for item in items
-        ]
+    stacked = list_pairs_are_stacked(screen_width, layout_mode)
+    list_visible_rows = paired_list_rows(visible_rows, stacked)
 
     todo_lines, scroll_state["todo_offset"], todo_range = visible_items(
-        todo_lines,
+        todo_rows(session),
         scroll_state.get("todo_offset", 0),
-        visible_rows,
+        list_visible_rows,
         "No todos",
     )
     backlog_lines, scroll_state["backlog_offset"], backlog_range = visible_items(
-        backlog_lines,
+        backlog_rows(session),
         scroll_state.get("backlog_offset", 0),
-        visible_rows,
+        list_visible_rows,
         "No backlog items",
     )
 
+    def render_rows(items, list_name, offset):
+        if not items or not isinstance(items[0], dict):
+            return items
+        rendered = []
+        selected = int(scroll_state.get(f"{list_name}_selected", 0))
+        for index, item in enumerate(items, start=offset):
+            line = Text(item["summary"], overflow="ellipsis", no_wrap=True)
+            if index == selected and active_list == list_name:
+                line.stylize("reverse")
+            rendered.append(line)
+        if not rendered:
+            return items
+        return rendered
+
+    todo_lines = render_rows(
+        todo_lines, "todo", scroll_state.get("todo_offset", 0)
+    )
+    backlog_lines = render_rows(
+        backlog_lines, "backlog", scroll_state.get("backlog_offset", 0)
+    )
+
+    instructions = Text(
+        "Tab: next list · ↑/↓: select · PgUp/PgDn: move 5 · Enter: details",
+        style="dim",
+    )
+    todo_heading = Rule(
+        ("▶ " if active_list == "todo" else "")
+        + f"Todo · {todo_range}",
+        style="green",
+        align="center",
+    )
+    backlog_heading = Rule(
+        ("▶ " if active_list == "backlog" else "")
+        + f"Backlog · {backlog_range}",
+        style="yellow",
+        align="center",
+    )
+    if stacked:
+        return Group(
+            instructions,
+            todo_heading,
+            *todo_lines,
+            backlog_heading,
+            *backlog_lines,
+        )
+
+    todo_layout = Layout(
+        Group(
+            todo_heading,
+            *todo_lines,
+        ),
+        ratio=1,
+    )
+    backlog_layout = Layout(
+        Group(backlog_heading, *backlog_lines),
+        ratio=1,
+    )
     columns = Layout()
     columns.split_row(
-        Layout(
-            Group(
-                Rule(
-                    ("▶ " if active_list == "todo" else "")
-                    + f"Todo · {todo_range}",
-                    style="green",
-                    align="center",
-                ),
-                *todo_lines,
-            ),
-            ratio=1,
-        ),
+        todo_layout,
         Layout(VerticalDivider(), size=3),
-        Layout(
-            Group(
-                Rule(
-                    ("▶ " if active_list == "backlog" else "")
-                    + f"Backlog · {backlog_range}",
-                    style="yellow",
-                    align="center",
-                ),
-                *backlog_lines,
-            ),
-            ratio=1,
-        ),
+        backlog_layout,
     )
     return Group(
-        Text("Tab: switch list · ↑/↓: scroll · PgUp/PgDn: page", style="dim"),
+        instructions,
         columns,
     )
 
 
-def handle_panel_key(scroll_state, key):
+def handle_panel_key(scroll_state, key, item_counts=None, viewports=None):
+    if item_counts is None:
+        item_counts = scroll_state.get("item_counts", {})
+    if viewports is None:
+        viewports = scroll_state.get("viewports", {})
+
     if key == "\t":
-        scroll_state["active"] = (
-            "backlog" if scroll_state.get("active") == "todo" else "todo"
-        )
+        current = scroll_state.get("active", "todo")
+        index = PANEL_LISTS.index(current) if current in PANEL_LISTS else 0
+        scroll_state["active"] = PANEL_LISTS[(index + 1) % len(PANEL_LISTS)]
+        scroll_state["detail_open"] = False
+        return
+
+    if key in {"enter", "\r", "\n"}:
+        scroll_state["detail_open"] = not scroll_state.get("detail_open", False)
+        scroll_state["detail_offset"] = 0
+        return
+
+    if key in {"escape", "\x1b"}:
+        scroll_state["detail_open"] = False
+        scroll_state["detail_offset"] = 0
         return
 
     increments = {"up": -1, "down": 1, "page_up": -5, "page_down": 5}
     if key not in increments:
         return
 
-    active_list = scroll_state.get("active", "todo")
-    if active_list not in {"todo", "backlog"}:
-        active_list = "todo"
-    offset_key = f"{active_list}_offset"
-    scroll_state[offset_key] = max(
-        0, int(scroll_state.get(offset_key, 0)) + increments[key]
-    )
-
-
-def poll_panel_input(scroll_state):
-    if os.name != "nt":
+    if scroll_state.get("detail_open", False):
+        scroll_state["detail_offset"] = max(
+            0, int(scroll_state.get("detail_offset", 0)) + increments[key]
+        )
         return
+
+    active_list = scroll_state.get("active", "todo")
+    if active_list not in PANEL_LISTS:
+        active_list = "todo"
+    item_count = max(0, int(item_counts.get(active_list, 0)))
+    if not item_count:
+        scroll_state[f"{active_list}_selected"] = 0
+        scroll_state[f"{active_list}_offset"] = 0
+        return
+
+    selected_key = f"{active_list}_selected"
+    selected = min(
+        max(
+            0,
+            int(scroll_state.get(selected_key, scroll_state.get(f"{active_list}_offset", 0)))
+            + increments[key],
+        ),
+        item_count - 1,
+    )
+    scroll_state[selected_key] = selected
+    offset_key = f"{active_list}_offset"
+    offset = max(0, int(scroll_state.get(offset_key, 0)))
+    viewport = max(1, int(viewports.get(active_list, 1)))
+    if selected < offset:
+        offset = selected
+    elif selected >= offset + viewport:
+        offset = selected - viewport + 1
+    scroll_state[offset_key] = offset
+
+
+def poll_panel_input(scroll_state, item_counts=None, viewports=None):
+    if os.name != "nt":
+        return False
 
     import msvcrt
 
+    previous_state = scroll_state.copy()
     key_codes = {"H": "up", "P": "down", "I": "page_up", "Q": "page_down"}
     while msvcrt.kbhit():
         key = msvcrt.getwch()
-        if key == "\t":
-            handle_panel_key(scroll_state, key)
+        if key in {"\t", "\r", "\n", "\x1b"}:
+            handle_panel_key(scroll_state, key, item_counts, viewports)
         elif key in {"\x00", "\xe0"}:
             code = msvcrt.getwch()
             if code in key_codes:
-                handle_panel_key(scroll_state, key_codes[code])
+                handle_panel_key(
+                    scroll_state, key_codes[code], item_counts, viewports
+                )
+    return scroll_state != previous_state
 
 
 def unread_inboxes(state):
@@ -389,65 +662,92 @@ def unread_inboxes(state):
     return unread
 
 
-def messages_panel(session, state):
+def messages_panel(session, state, scroll_state, visible_rows, stacked=False):
     messages = Table(
         expand=True,
-        show_header=True,
+        show_header=not stacked,
         header_style="dim green",
         box=None,
         padding=(0, 0),
     )
     messages.add_column("Time", width=9)
     messages.add_column("Latest user message")
-    history = session.get("messages", [])
-    if not isinstance(history, list) or not history:
+    message_items, scroll_state["messages_offset"], message_range = visible_items(
+        recent_message_rows(session),
+        scroll_state.get("messages_offset", 0),
+        paired_list_rows(visible_rows, stacked),
+        "No messages yet",
+    )
+    if not message_items or not isinstance(message_items[0], dict):
         messages.add_row("-", "[dim]No messages yet[/dim]")
     else:
-        def sort_key(indexed_item):
-            index, item = indexed_item
-            timestamp = item.get("timestamp") if isinstance(item, dict) else None
-            try:
-                parsed = datetime.fromisoformat(str(timestamp).replace("Z", "+00:00"))
-                if parsed.tzinfo is None:
-                    parsed = parsed.replace(tzinfo=timezone.utc)
-                return parsed.astimezone(timezone.utc)
-            except (TypeError, ValueError, OverflowError, OSError):
-                return datetime.min.replace(tzinfo=timezone.utc) + timedelta(seconds=index)
-
-        recent = sorted(enumerate(history), key=sort_key, reverse=True)[:10]
-        for _, item in recent:
-            if isinstance(item, dict):
-                text = str(item.get("text") or "").replace("\n", " ").strip()
-                timestamp = item.get("timestamp")
-            else:
-                text, timestamp = str(item), None
-            messages.add_row(format_time(timestamp), text)
+        selected = int(scroll_state.get("messages_selected", 0))
+        for index, item in enumerate(
+            message_items, start=scroll_state["messages_offset"]
+        ):
+            messages.add_row(
+                item["time"],
+                Text(item["summary"], overflow="ellipsis", no_wrap=True),
+                style=(
+                    "reverse"
+                    if scroll_state.get("active") == "messages" and index == selected
+                    else None
+                ),
+            )
 
     inbox = Table(
         expand=True,
-        show_header=True,
+        show_header=not stacked,
         header_style="dim yellow",
         box=None,
         padding=(0, 0),
     )
     inbox.add_column("Target / sender", width=17)
     inbox.add_column("Unread message")
-    unread = unread_inboxes(state)
-    if not unread:
+    inbox_items, scroll_state["inbox_offset"], inbox_range = visible_items(
+        inbox_rows(state),
+        scroll_state.get("inbox_offset", 0),
+        paired_list_rows(visible_rows, stacked),
+        "No pending messages",
+    )
+    if not inbox_items or not isinstance(inbox_items[0], dict):
         inbox.add_row("-", "[dim]No pending messages[/dim]")
     else:
-        for target, item in unread[:20]:
-            sender = item.get("fromAlias") or item.get("fromSessionId") or "?"
-            inbox.add_row(f"{target} ← {sender}", str(item.get("message") or ""))
+        selected = int(scroll_state.get("inbox_selected", 0))
+        for index, item in enumerate(inbox_items, start=scroll_state["inbox_offset"]):
+            inbox.add_row(
+                f"{item['target']} ← {item['sender']}",
+                Text(item["message"].replace("\n", " "), overflow="ellipsis", no_wrap=True),
+                style=(
+                    "reverse"
+                    if scroll_state.get("active") == "inbox" and index == selected
+                    else None
+                ),
+            )
+    messages_heading = Rule(
+        ("▶ " if scroll_state.get("active") == "messages" else "")
+        + f"Recent Messages · {message_range}",
+        style="green",
+        align="center",
+    )
+    inbox_heading = Rule(
+        ("▶ " if scroll_state.get("active") == "inbox" else "")
+        + f"Inbox · {inbox_range}",
+        style="yellow",
+        align="center",
+    )
+    if stacked:
+        return Group(messages_heading, messages, inbox_heading, inbox)
+
     columns = Layout()
     columns.split_row(
         Layout(
-            Group(Rule("Recent Messages", style="green", align="center"), messages),
+            Group(messages_heading, messages),
             ratio=1,
         ),
         Layout(VerticalDivider(), size=3),
         Layout(
-            Group(Rule("Inbox", style="yellow", align="center"), inbox),
+            Group(inbox_heading, inbox),
             ratio=1,
         ),
     )
@@ -455,7 +755,13 @@ def messages_panel(session, state):
 
 
 def make_layout(
-    state, selector=None, working_directory=None, scroll_state=None, screen_height=24
+    state,
+    selector=None,
+    working_directory=None,
+    scroll_state=None,
+    screen_height=24,
+    screen_width=120,
+    list_layout="auto",
 ):
     session_id, session = select_session(state, selector, working_directory)
     if not session_id:
@@ -471,7 +777,50 @@ def make_layout(
     sessions_height = max(4, session_count + 3)
     visible_rows = todo_list_rows(screen_height, sessions_height)
     if scroll_state is None:
-        scroll_state = {"active": "todo", "todo_offset": 0, "backlog_offset": 0}
+        scroll_state = {"active": "todo"}
+    if scroll_state.get("active") not in PANEL_LISTS:
+        scroll_state["active"] = "todo"
+    stacked_pairs = list_pairs_are_stacked(screen_width, list_layout)
+    remaining_height = max(3, screen_height - sessions_height - 3)
+    message_visible_rows = max(1, remaining_height * 2 // 5 - 2)
+    viewports = {
+        "todo": paired_list_rows(visible_rows, stacked_pairs),
+        "backlog": paired_list_rows(visible_rows, stacked_pairs),
+        "messages": paired_list_rows(message_visible_rows, stacked_pairs),
+        "inbox": paired_list_rows(message_visible_rows, stacked_pairs),
+    }
+    rows_by_list = {
+        "todo": todo_rows(session),
+        "backlog": backlog_rows(session),
+        "messages": recent_message_rows(session),
+        "inbox": inbox_rows(state),
+    }
+    scroll_state["item_counts"] = {
+        name: len(rows) for name, rows in rows_by_list.items()
+    }
+    scroll_state["viewports"] = viewports
+    for name, rows in rows_by_list.items():
+        selected_key = f"{name}_selected"
+        offset_key = f"{name}_offset"
+        count = len(rows)
+        if count:
+            selected = min(max(0, int(scroll_state.get(selected_key, 0))), count - 1)
+            offset = max(0, int(scroll_state.get(offset_key, 0)))
+            if selected < offset:
+                offset = selected
+            elif selected >= offset + viewports[name]:
+                offset = selected - viewports[name] + 1
+            scroll_state[selected_key] = selected
+            scroll_state[offset_key] = offset
+        else:
+            scroll_state[selected_key] = 0
+            scroll_state[offset_key] = 0
+
+    if scroll_state.get("detail_open"):
+        if selected_row(session, state, scroll_state)[1]:
+            return details_panel(session, state, scroll_state)
+        scroll_state["detail_open"] = False
+
     layout = Layout()
     layout.split_column(
         Layout(
@@ -485,12 +834,27 @@ def make_layout(
             size=3,
         ),
         Layout(
-            todo_backlog_panel(session, scroll_state, visible_rows),
+            todo_backlog_panel(
+                session,
+                scroll_state,
+                visible_rows,
+                screen_width,
+                list_layout,
+            ),
             name="todos",
             ratio=3,
         ),
         Layout(
-            Padding(messages_panel(session, state), (1, 0, 0, 0)),
+            Padding(
+                messages_panel(
+                    session,
+                    state,
+                    scroll_state,
+                    message_visible_rows,
+                    stacked_pairs,
+                ),
+                (1, 0, 0, 0),
+            ),
             name="messages",
             ratio=2,
         ),
@@ -505,26 +869,59 @@ def main():
     parser.add_argument("--session", "--session-id", help="Select a session ID.")
     parser.add_argument("--alias", help="Select a session alias.")
     parser.add_argument("--cwd", default=os.getcwd(), help="Select a session by workspace.")
+    parser.add_argument(
+        "--list-layout",
+        "--todo-backlog-layout",
+        dest="list_layout",
+        choices=("auto", "stacked", "columns"),
+        default="auto",
+        help="Arrange Todo/Backlog and Messages/Inbox automatically, vertically, or side by side.",
+    )
     parser.add_argument("--shutdown-file", help="Exit when this file appears.")
     args = parser.parse_args()
     selector = args.alias or args.session
-    scroll_state = {"active": "todo", "todo_offset": 0, "backlog_offset": 0}
-    with Live(refresh_per_second=2, screen=True) as live:
+    scroll_state = {"active": "todo"}
+    state_refresh_interval = 0.5
+    input_poll_interval = 0.05
+    state = load_state()
+    with Live(refresh_per_second=20, screen=True, auto_refresh=False) as live:
+        layout = make_layout(
+            state,
+            selector,
+            args.cwd,
+            scroll_state,
+            live.console.size.height,
+            live.console.size.width,
+            args.list_layout,
+        )
+        live.update(layout, refresh=True)
+        last_state_refresh = time.monotonic()
         while True:
-            poll_panel_input(scroll_state)
-            live.update(
-                make_layout(
-                    load_state(),
+            input_changed = poll_panel_input(
+                scroll_state,
+                scroll_state.get("item_counts"),
+                scroll_state.get("viewports"),
+            )
+            now = time.monotonic()
+            state_changed = now - last_state_refresh >= state_refresh_interval
+            if state_changed:
+                state = load_state()
+                last_state_refresh = now
+            if input_changed or state_changed:
+                layout = make_layout(
+                    state,
                     selector,
                     args.cwd,
                     scroll_state,
                     live.console.size.height,
+                    live.console.size.width,
+                    args.list_layout,
                 )
-            )
+                live.update(layout, refresh=True)
             if args.shutdown_file and os.path.exists(args.shutdown_file):
                 os.remove(args.shutdown_file)
                 break
-            time.sleep(0.5)
+            time.sleep(input_poll_interval)
 
 
 if __name__ == "__main__":

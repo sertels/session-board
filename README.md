@@ -4,12 +4,22 @@ A local Windows Terminal dashboard for GitHub Copilot CLI and Claude Code
 sessions. It tracks each session's current task, todos, backlog, recent prompts,
 and unread inbox messages.
 
+![Session Board panel preview](docs/images/session-board-preview.svg)
+
 ## Features
 
-- Opens a side-by-side panel for a Copilot CLI workspace.
+- Opens a right-side panel by default, with an optional bottom placement.
 - Marks the session attached to the current panel with a green `▶`.
+- Assigns stable, per-session IDs displayed as `[01]` and shared by Todo and
+  Backlog, so moving an item between lists does not change its ID.
+- Stacks Todo and Backlog in narrow panels and shows them side by side when
+  wide; Messages and Inbox follow the same layout. Use
+  `--list-layout auto|stacked|columns` to override it.
+- Shows full Todo, Backlog, Inbox, and recent-message text in a detail view.
+  `Tab` cycles lists, arrows select rows, `PageUp`/`PageDown` move five rows,
+  `Enter` opens details, and `Esc` returns to the board.
 - Gives Todo and Backlog more panel height and lets you scroll each list
-  independently with `Tab`, arrow keys, and `PageUp`/`PageDown`.
+  independently.
 - Resumes the latest Copilot session associated with the current workspace when
   `copilot` is run without arguments.
 - Displays Copilot and Claude Code sessions with distinct icons.
@@ -30,6 +40,8 @@ The installer installs the board CLI, status line, PTY bridge, and panel into
 your user profile. It preserves existing Copilot and Claude Code settings and
 PowerShell profile content, and adds only the Session Board hooks it needs. It
 does not modify `config.json` or replace a different custom status line.
+Run `python "$HOME\.copilot\board_cli.py" migrate-ids` once after upgrading to
+backfill IDs on existing Todo and Backlog items; later updates preserve IDs.
 
 Open a new PowerShell window, or reload the current profile once:
 
@@ -47,6 +59,13 @@ The wrapper resumes the most recently updated session for that workspace, when
 one exists, and opens a matching Windows Terminal panel. When Copilot exits
 normally, its panel closes as well. If the workspace has no saved session, a
 new session starts.
+
+When a session starts in a workspace that already has Session Board history,
+the board hands the work over: the current task, Todo list, and Backlog (with
+their stable item IDs) are copied from the most recent previous session in
+that folder, and the older sessions in the same folder are marked closed so
+the panel does not show stale duplicates. The handoff happens once, when the
+new session is still empty.
 
 ## Claude Code
 

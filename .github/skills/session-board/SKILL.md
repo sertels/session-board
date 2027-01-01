@@ -26,9 +26,15 @@ repository's Session Board, its terminal panel, or its session hooks.
    `python -m pip install -r requirements.txt` when needed.
 2. Run `.\install.ps1` from the repository root to install the board components
    without overwriting existing user settings.
+   When enabling item IDs on existing data, run
+   `python "$HOME\.copilot\board_cli.py" migrate-ids` once to backfill them.
 3. Run focused tests for the changed component. For the full suite, use
    `python -m unittest discover -s tests -v`.
-4. Start a panel with `python "$HOME\copilot-panel.py" --cwd "<workspace>" --alias "<alias>"`.
+4. Start the panel in the already-active tab. Default to a right-side pane:
+   `wt -w 0 split-pane -V -s 0.38 --startingDirectory "<workspace>" --title "<alias>" python "$HOME\copilot-panel.py" --cwd "<workspace>" --alias "<alias>"`.
+   If the user asks for the panel below, use `-H` instead of `-V`. In Windows
+   Terminal, `-V` splits left/right and `-H` splits top/bottom. Do not change
+   tabs to launch the panel.
 5. Verify the panel process and its terminal pane. Do not terminate the parent
    Copilot or Claude process when restarting a stale panel.
 6. To refresh an existing panel, close only its old panel pane with
@@ -44,5 +50,14 @@ repository's Session Board, its terminal panel, or its session hooks.
 - Windows installer: `install.ps1`.
 - The panel reads local state from `$HOME\.copilot\dashboard-state.json`.
 - Keep panel labels in English and preserve the distinct Copilot and Claude icons.
-- Todo and Backlog are independently scrollable in the panel: `Tab` switches
-  focus, arrows move by one item, and `PageUp`/`PageDown` move by a page.
+- Todo and Backlog share immutable per-session numeric IDs, displayed as `[01]`;
+  moving an item between those lists keeps the same ID.
+- Todo/Backlog and Messages/Inbox use an adaptive layout by default: stacked in
+  narrow panels, side by side in wide panels. When starting the panel, use
+  `--list-layout auto|stacked|columns` to choose automatic or fixed placement.
+- `Tab` cycles Todo, Backlog, Recent Messages, and Inbox; arrows select rows,
+  and `PageUp`/`PageDown` move five rows. `Enter` opens the selected row's full
+  details; arrows and page keys scroll the details, and `Esc` returns to the
+  board.
+- Panel placement defaults to the right; use the bottom placement only when
+  requested.
