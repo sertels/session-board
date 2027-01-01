@@ -51,3 +51,8 @@ API anahtarları depoya eklenmez.
 3. `.\install.ps1` çalıştırın. Mevcut profili koruyarak hook ve wrapper
    kurulumunu yapar; ayarlar yerel kullanıcıya göre oluşturulur.
 4. Yeni PowerShell penceresi açıp kendi workspace klasörünüzde `copilot` çalıştırın.
+
+## Testler
+
+Bağımlılıklar kurulduktan sonra PowerShell'de `python -m unittest discover -s tests`
+çalıştırın.

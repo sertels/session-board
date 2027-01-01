@@ -1,0 +1,42 @@
+import importlib.util
+from pathlib import Path
+import unittest
+
+BRIDGE_PATH = Path(__file__).resolve().parents[1] / "bridge" / "copilot-bridge.py"
+SPEC = importlib.util.spec_from_file_location("session_board_bridge", BRIDGE_PATH)
+BRIDGE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(BRIDGE)
+
+
+class MouseTrackingFilterTests(unittest.TestCase):
+    def test_removes_mouse_modes_and_preserves_other_private_modes(self):
+        source = "\x1b[?25;1000;1006htext\x1b[?1000;1006l"
+
+        visible, pending = BRIDGE.filter_mouse_tracking_modes(source)
+
+        self.assertEqual(visible, "\x1b[?25htext")
+        self.assertEqual(pending, "")
+
+    def test_preserves_non_mouse_modes(self):
+        source = "\x1b[?2004htext\x1b[?25l"
+
+        visible, pending = BRIDGE.filter_mouse_tracking_modes(source)
+
+        self.assertEqual(visible, source)
+        self.assertEqual(pending, "")
+
+    def test_filters_modes_when_escape_sequences_cross_read_boundaries(self):
+        source = "before\x1b[?1000;1006hafter\x1b[?2004h"
+        expected = "beforeafter\x1b[?2004h"
+
+        for split in range(len(source) + 1):
+            with self.subTest(split=split):
+                first, pending = BRIDGE.filter_mouse_tracking_modes(source[:split])
+                second, pending = BRIDGE.filter_mouse_tracking_modes(source[split:], pending)
+
+                self.assertEqual(first + second, expected)
+                self.assertEqual(pending, "")
+
+
+if __name__ == "__main__":
+    unittest.main()
