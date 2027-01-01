@@ -220,18 +220,10 @@ def current_task_panel(session, label):
 
 
 def todo_backlog_panel(session):
-    todos = Table(
-        expand=True,
-        show_header=True,
-        header_style="dim green",
-        box=None,
-        padding=(0, 1),
-    )
-    todos.add_column("Durum", width=8)
-    todos.add_column("Todo")
+    todo_lines = []
     items = session.get("todos", [])
     if not isinstance(items, list) or not items:
-        todos.add_row("-", "[dim]Todo yok[/dim]")
+        todo_lines.append(Text("Todo yok", style="dim"))
     else:
         for item in items:
             if isinstance(item, dict):
@@ -239,25 +231,25 @@ def todo_backlog_panel(session):
                 done = bool(item.get("done"))
             else:
                 title, done = str(item), False
-            todos.add_row("[green]✓[/green]" if done else "[yellow]…[/yellow]", title)
+            marker = ("✓", "green") if done else ("…", "yellow")
+            todo_lines.append(Text.assemble((marker[0], marker[1]), " ", title))
 
-    backlog = Table(expand=True, show_header=False, box=None, padding=(0, 1))
-    backlog.add_column("Backlog")
+    backlog_lines = []
     items = session.get("backlog", [])
     if not isinstance(items, list) or not items:
-        backlog.add_row("[dim]Backlog boş[/dim]")
+        backlog_lines.append(Text("Backlog boş", style="dim"))
     else:
         for item in items:
-            backlog.add_row(str(item))
+            backlog_lines.append(Text(str(item), overflow="fold"))
 
     columns = Layout()
     columns.split_row(
         Layout(
-            Group(Text("Todo", style="bold green"), todos),
+            Group(Text("Todo", style="bold green"), *todo_lines),
             ratio=1,
         ),
         Layout(
-            Group(Text("Backlog", style="bold yellow"), backlog),
+            Group(Text("Backlog", style="bold yellow"), *backlog_lines),
             ratio=1,
         ),
     )
