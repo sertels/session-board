@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -437,6 +438,187 @@ class BoardCliHookTests(unittest.TestCase):
         hook_output = payload["hookSpecificOutput"]
         self.assertEqual(hook_output["hookEventName"], "UserPromptSubmit")
         self.assertIn("Panel refreshed.", hook_output["additionalContext"])
+
+    def test_rules_baseline_is_recorded_at_session_start(self):
+        instructions = os.path.join(self.temp_dir.name, "copilot-instructions.md")
+        with open(instructions, "w", encoding="utf-8") as handle:
+            handle.write("# Rules version 1\n")
+
+        self.run_hook(
+            {
+                "session_id": "rules-session",
+                "hook_event_name": "SessionStart",
+                "cwd": os.path.join("workspaces", "rules-demo"),
+            },
+            "copilot",
+        )
+
+        session = BOARD.load_state()["sessions"]["rules-session"]
+        self.assertIn("copilot-instructions", session["rulesSeen"])
+
+    def test_rule_change_is_injected_once_on_the_next_prompt(self):
+        instructions = os.path.join(self.temp_dir.name, "copilot-instructions.md")
+        with open(instructions, "w", encoding="utf-8") as handle:
+            handle.write("# Rules version 1\n")
+        cwd = os.path.join("workspaces", "rules-demo")
+        self.run_hook(
+            {
+                "session_id": "rules-session",
+                "hook_event_name": "SessionStart",
+                "cwd": cwd,
+            },
+            "copilot",
+        )
+
+        with open(instructions, "w", encoding="utf-8") as handle:
+            handle.write("# Rules version 2\nAlways cite your sources.\n")
+
+        output = self.run_hook(
+            {
+                "session_id": "rules-session",
+                "hook_event_name": "UserPromptSubmit",
+                "cwd": cwd,
+                "prompt": "Continue the work.",
+            },
+            "copilot",
+        )
+        payload = json.loads(output)
+        context = payload["additionalContext"]
+        self.assertIn("KURALLAR GÜNCELLENDİ", context)
+        self.assertIn("Always cite your sources.", context)
+
+        # An unchanged rule set must not repeat the injection.
+        output = self.run_hook(
+            {
+                "session_id": "rules-session",
+                "hook_event_name": "UserPromptSubmit",
+                "cwd": cwd,
+                "prompt": "Again.",
+            },
+            "copilot",
+        )
+        self.assertEqual(json.loads(output), {})
+
+    def test_first_prompt_without_baseline_does_not_inject_rules(self):
+        instructions = os.path.join(self.temp_dir.name, "copilot-instructions.md")
+        with open(instructions, "w", encoding="utf-8") as handle:
+            handle.write("# Rules\n")
+
+        output = self.run_hook(
+            {
+                "session_id": "no-baseline-session",
+                "hook_event_name": "UserPromptSubmit",
+                "cwd": os.path.join("workspaces", "rules-demo"),
+                "prompt": "Hello.",
+            },
+            "copilot",
+        )
+        self.assertEqual(json.loads(output), {})
+        session = BOARD.load_state()["sessions"]["no-baseline-session"]
+        self.assertIn("copilot-instructions", session["rulesSeen"])
+
+    def test_post_tool_use_never_checks_rules(self):
+        instructions = os.path.join(self.temp_dir.name, "copilot-instructions.md")
+        with open(instructions, "w", encoding="utf-8") as handle:
+            handle.write("# Rules version 1\n")
+        cwd = os.path.join("workspaces", "rules-demo")
+        self.run_hook(
+            {
+                "session_id": "tool-rules-session",
+                "hook_event_name": "SessionStart",
+                "cwd": cwd,
+            },
+            "copilot",
+        )
+        baseline = BOARD.load_state()["sessions"]["tool-rules-session"]["rulesSeen"]
+
+        with open(instructions, "w", encoding="utf-8") as handle:
+            handle.write("# Rules version 2\n")
+        output = self.run_hook(
+            {
+                "session_id": "tool-rules-session",
+                "hook_event_name": "PostToolUse",
+                "cwd": cwd,
+                "toolName": "read",
+            },
+            "copilot",
+        )
+        self.assertEqual(json.loads(output), {})
+        session = BOARD.load_state()["sessions"]["tool-rules-session"]
+        self.assertEqual(session["rulesSeen"], baseline)
+
+    def test_git_source_change_is_reported_with_commit_log(self):
+        repo = os.path.join(self.temp_dir.name, "standards-repo")
+        os.makedirs(repo)
+
+        def git(*args):
+            subprocess.run(
+                ["git", "-C", repo, *args],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+
+        git("init", "-q")
+        rule_file = os.path.join(repo, "RULE.md")
+        with open(rule_file, "w", encoding="utf-8") as handle:
+            handle.write("v1\n")
+        git("add", ".")
+        git(
+            "-c",
+            "user.email=board@test",
+            "-c",
+            "user.name=board",
+            "commit",
+            "-qm",
+            "first rules",
+        )
+
+        config = {"sources": [{"name": "standarts", "type": "git", "path": repo}]}
+        with open(
+            os.path.join(self.temp_dir.name, "rules-watch.json"), "w", encoding="utf-8"
+        ) as handle:
+            json.dump(config, handle)
+
+        cwd = os.path.join("workspaces", "rules-demo")
+        self.run_hook(
+            {
+                "session_id": "git-rules-session",
+                "hook_event_name": "SessionStart",
+                "cwd": cwd,
+            },
+            "copilot",
+        )
+        self.assertIn(
+            "standarts",
+            BOARD.load_state()["sessions"]["git-rules-session"]["rulesSeen"],
+        )
+
+        with open(rule_file, "w", encoding="utf-8") as handle:
+            handle.write("v2\n")
+        git("add", ".")
+        git(
+            "-c",
+            "user.email=board@test",
+            "-c",
+            "user.name=board",
+            "commit",
+            "-qm",
+            "tighten the rules",
+        )
+
+        output = self.run_hook(
+            {
+                "session_id": "git-rules-session",
+                "hook_event_name": "UserPromptSubmit",
+                "cwd": cwd,
+                "prompt": "Continue.",
+            },
+            "copilot",
+        )
+        context = json.loads(output)["additionalContext"]
+        self.assertIn("Git kaynağı güncellendi: standarts", context)
+        self.assertIn("tighten the rules", context)
 
 
 if __name__ == "__main__":

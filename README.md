@@ -27,6 +27,8 @@ and unread inbox messages.
 - Displays Copilot and Claude Code sessions with distinct icons.
 - Queues messages between session aliases and wakes an available Copilot
   session through its local PTY bridge.
+- Re-injects changed instruction content into active sessions through hooks,
+  closing the restart gap for rule updates (see Live rule updates).
 - Stores dashboard state on the local machine, not in the repository.
 
 ## Install
@@ -124,6 +126,41 @@ in Windows Terminal. Mouse interaction inside the Copilot TUI is consequently
 disabled while the bridge is active. It also maps the Windows Backspace key to
 the terminal DEL byte (`\x7f`) so the Copilot TUI deletes a single character
 instead of a whole word.
+
+## Live rule updates
+
+Instruction content that changes while a session is running normally requires
+a restart, because Copilot and Claude Code load `copilot-instructions.md` at
+session start. The Session Board hook closes this gap for rule content: on
+`sessionStart` it records a fingerprint of the watched rule sources, and on
+every `userPromptSubmitted` it compares the fingerprints. When a source
+changed since the session started, the hook injects the current content into
+the model context once, so the active session follows the new rules without a
+restart.
+
+By default the hook watches `%USERPROFILE%\.copilot\copilot-instructions.md`.
+Additional sources can be declared in
+`%USERPROFILE%\.copilot\rules-watch.json`:
+
+```json
+{
+  "sources": [
+    {
+      "name": "standarts",
+      "type": "git",
+      "path": "C:\\git\\standarts"
+    }
+  ]
+}
+```
+
+`type` is `file` (the content hash is watched; a change injects the full new
+content) or `git` (the repository `HEAD` is watched; a change injects a
+notice with the new commit list). Missing or unreadable sources are skipped,
+so a broken entry never fails a hook event.
+
+Hook registration changes (new hooks in `settings.json`) still require a
+session restart; only rule content is refreshed live.
 
 ## Local data and privacy
 

@@ -1,10 +1,12 @@
 import argparse
 import copy
 import ctypes
+import hashlib
 import json
 import os
 import platform
 import re
+import subprocess
 import sys
 import time
 
@@ -277,6 +279,142 @@ def consume_messages(state, session_id):
     return consumed
 
 
+RULES_CONTENT_LIMIT = 16000
+
+
+def rules_sources():
+    """Rule sources watched for mid-session updates.
+
+    The global instructions file is watched by default. Extra sources can be
+    declared in ``rules-watch.json`` inside the Copilot home directory::
+
+        {"sources": [{"name": "standarts", "type": "git", "path": "C:\\git\\repo"}]}
+
+    where ``type`` is ``file`` (content hash) or ``git`` (repository HEAD).
+    Missing or unreadable sources are skipped, so a broken entry never fails
+    a hook event.
+    """
+    sources = [
+        (
+            "copilot-instructions",
+            "file",
+            os.path.join(COPILOT_HOME, "copilot-instructions.md"),
+        )
+    ]
+    try:
+        # utf-8-sig: user-edited JSON (e.g. Notepad) may carry a BOM.
+        with open(
+            os.path.join(COPILOT_HOME, "rules-watch.json"), "r", encoding="utf-8-sig"
+        ) as handle:
+            config = json.load(handle)
+    except (OSError, ValueError):
+        return sources
+    entries = config.get("sources") if isinstance(config, dict) else None
+    if not isinstance(entries, list):
+        return sources
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name = str(entry.get("name") or "").strip()
+        kind = str(entry.get("type") or entry.get("kind") or "").strip().casefold()
+        path = str(entry.get("path") or "").strip()
+        if name and kind in ("file", "git") and path:
+            sources.append((name, kind, path))
+    return sources
+
+
+def _file_fingerprint(path):
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read()
+    except OSError:
+        return None
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
+def _git_head(path):
+    if not os.path.isdir(path):
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "-C", path, "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    head = result.stdout.strip()
+    return head[:16] if head else None
+
+
+def rules_snapshot():
+    """Fingerprint every available rule source; unavailable ones are skipped."""
+    snapshot = {}
+    for name, kind, path in rules_sources():
+        fingerprint = _file_fingerprint(path) if kind == "file" else _git_head(path)
+        if fingerprint:
+            snapshot[name] = fingerprint
+    return snapshot
+
+
+def _git_log_range(path, old_sha, new_sha):
+    if not old_sha:
+        return ""
+    try:
+        result = subprocess.run(
+            ["git", "-C", path, "log", "--oneline", "-20", old_sha + ".." + new_sha],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    if result.returncode != 0:
+        return ""
+    return result.stdout.strip()
+
+
+def rules_update_context(seen, current):
+    """Describe rule changes between the ``seen`` and ``current`` snapshots."""
+    kinds = {name: (kind, path) for name, kind, path in rules_sources()}
+    lines = [
+        "📜 KURALLAR GÜNCELLENDİ — bu oturum açıldıktan sonra talimat "
+        "kaynakları değişti. Aşağıdaki güncel içeriği uygula:"
+    ]
+    for name in sorted(set(seen) | set(current)):
+        old = seen.get(name)
+        new = current.get(name)
+        if old == new:
+            continue
+        kind, path = kinds.get(name, ("", ""))
+        if new is None:
+            lines.append(f"- Kaynak artık okunamıyor veya silindi: {name}")
+            continue
+        if kind == "file":
+            lines.append(f"- Kaynak güncellendi: {name} ({path})")
+            try:
+                with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                    content = handle.read()
+            except OSError:
+                continue
+            content = content.rstrip()
+            if len(content) > RULES_CONTENT_LIMIT:
+                content = (
+                    content[:RULES_CONTENT_LIMIT]
+                    + f"\n... [içerik kısaltıldı; tamamı için: {path}]"
+                )
+            lines.append(content)
+        else:
+            lines.append(f"- Git kaynağı güncellendi: {name} ({old or '?'} -> {new})")
+            log = _git_log_range(path, old, new)
+            if log:
+                lines.append(log)
+    return "\n".join(lines)
+
+
 def event_session_id(payload):
     return str(payload.get("sessionId") or payload.get("session_id") or "").strip()
 
@@ -300,6 +438,18 @@ def handle_hook(cli):
     event_name = str(payload.get("hook_event_name") or "")
     session_ended = event_name.casefold() == "sessionend"
     now = utc_now()
+
+    event_key = event_name.casefold()
+    rules_event = event_key in (
+        "sessionstart",
+        "session_start",
+        "userpromptsubmitted",
+        "userpromptsubmit",
+        "user_prompt_submit",
+    )
+    # Snapshot outside the state lock: hashing files or asking git for a HEAD
+    # must not hold the dashboard mutex.
+    rules_now = rules_snapshot() if rules_event else None
 
     def update(state):
         session = ensure_session(state, session_id)
@@ -340,7 +490,26 @@ def handle_hook(cli):
             state["activeSessionId"] = session_id
 
         if session_ended:
-            return [], alias
+            return [], alias, None
+
+        rules_context = None
+        if event_key in ("sessionstart", "session_start"):
+            # A fresh or resumed session loads instructions at startup, so
+            # the current snapshot becomes its baseline; nothing is injected.
+            session["rulesSeen"] = rules_now
+        elif event_key in (
+            "userpromptsubmitted",
+            "userpromptsubmit",
+            "user_prompt_submit",
+        ):
+            seen = session.get("rulesSeen")
+            if not isinstance(seen, dict) or not seen:
+                # First prompt seen by this hook (session predates the
+                # feature, or no rule source is readable): baseline silently.
+                session["rulesSeen"] = rules_now
+            elif rules_now and rules_now != seen:
+                rules_context = rules_update_context(seen, rules_now)
+                session["rulesSeen"] = rules_now
 
         if isinstance(prompt, str):
             synthetic_wake = prompt.strip().casefold().startswith(
@@ -361,13 +530,18 @@ def handle_hook(cli):
                 session["currentTask"] = "Last tool: " + str(tool_name)
 
         unread = consume_messages(state, session_id)
-        return unread, alias
+        return unread, alias, rules_context
 
-    (unread, _alias), _ = mutate_state(update)
+    (unread, _alias, rules_context), _ = mutate_state(update)
+    blocks = []
     if unread:
         lines = ["📬 OKUNMAMIŞ MESAJLAR:"]
         lines.extend(f"- {sender}: {message}" for sender, message in unread)
-        context = "\n".join(lines)
+        blocks.append("\n".join(lines))
+    if rules_context:
+        blocks.append(rules_context)
+    if blocks:
+        context = "\n\n".join(blocks)
         if cli == "claude":
             result = {
                 "hookSpecificOutput": {
