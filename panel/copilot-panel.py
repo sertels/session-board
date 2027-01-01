@@ -241,16 +241,16 @@ def todo_backlog_panel(session):
     columns = Layout()
     columns.split_row(
         Layout(
-            Group(Text("Todo", style="bold green"), *todo_lines),
+            Group(Rule("Todo", style="green", align="center"), *todo_lines),
             ratio=1,
         ),
         Layout(VerticalDivider(), size=3),
         Layout(
-            Group(Text("Backlog", style="bold yellow"), *backlog_lines),
+            Group(Rule("Backlog", style="yellow", align="center"), *backlog_lines),
             ratio=1,
         ),
     )
-    return Group(Rule("Todo / Backlog", style="yellow", align="center"), columns)
+    return columns
 
 
 def unread_inboxes(state):
@@ -318,16 +318,16 @@ def messages_panel(session, state):
     columns = Layout()
     columns.split_row(
         Layout(
-            Group(Text("Son Mesajlar", style="bold green"), messages),
+            Group(Rule("Son Mesajlar", style="green", align="center"), messages),
             ratio=1,
         ),
         Layout(VerticalDivider(), size=3),
         Layout(
-            Group(Text("Inbox", style="bold yellow"), inbox),
+            Group(Rule("Inbox", style="yellow", align="center"), inbox),
             ratio=1,
         ),
     )
-    return Group(Rule("Mesajlar / Inbox", style="green", align="center"), columns)
+    return columns
 
 
 def make_layout(state, selector=None, working_directory=None):
