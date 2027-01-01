@@ -21,6 +21,12 @@ STATE_FILE = os.path.join(COPILOT_HOME, "dashboard-state.json")
 SESSION_STATE_DIR = os.path.join(COPILOT_HOME, "session-state")
 
 
+class VerticalDivider:
+    def __rich_console__(self, console, options):
+        height = max(1, options.height or 1)
+        yield Text("\n".join("│" for _ in range(height)), style="dim", justify="center")
+
+
 def load_state():
     try:
         with open(STATE_FILE, "r", encoding="utf-8") as handle:
@@ -198,13 +204,13 @@ def active_sessions_panel(state, selected_id):
             format_time(session.get("updatedAt")),
             "[green]● aktif[/green]",
         )
-    return Group(Rule("1  Oturumlar", style="cyan", align="left"), table)
+    return Group(Rule("1  Oturumlar", style="cyan", align="center"), table)
 
 
 def current_task_panel(session, label):
     task = str(session.get("currentTask") or "Henüz görev kaydedilmedi.")
     return Group(
-        Rule(f"2  Görev · {label}", style="magenta", align="left"),
+        Rule(f"2  Görev · {label}", style="magenta", align="center"),
         Text(task, overflow="fold"),
     )
 
@@ -238,12 +244,13 @@ def todo_backlog_panel(session):
             Group(Text("Todo", style="bold green"), *todo_lines),
             ratio=1,
         ),
+        Layout(VerticalDivider(), size=3),
         Layout(
             Group(Text("Backlog", style="bold yellow"), *backlog_lines),
             ratio=1,
         ),
     )
-    return Group(Rule("3  Todo / Backlog", style="yellow", align="left"), columns)
+    return Group(Rule("3  Todo / Backlog", style="yellow", align="center"), columns)
 
 
 def unread_inboxes(state):
@@ -314,12 +321,13 @@ def messages_panel(session, state):
             Group(Text("Son Mesajlar", style="bold green"), messages),
             ratio=1,
         ),
+        Layout(VerticalDivider(), size=3),
         Layout(
             Group(Text("Inbox", style="bold yellow"), inbox),
             ratio=1,
         ),
     )
-    return Group(Rule("4  Mesajlar / Inbox", style="green", align="left"), columns)
+    return Group(Rule("4  Mesajlar / Inbox", style="green", align="center"), columns)
 
 
 def make_layout(state, selector=None, working_directory=None):
